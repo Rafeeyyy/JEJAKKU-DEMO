@@ -125,6 +125,8 @@ class _TrackingPageState extends State<TrackingPage> {
     final double oilLimitKm =
         (_telemetry['oilLimitKm'] as num?)?.toDouble() ?? 2000.0;
     final int sats = (_telemetry['satellites'] as num?)?.toInt() ?? 0;
+    final bool isOnline = _telemetry['isOnline'] == true;
+    final bool gpsFix = _telemetry['gpsFix'] == true;
     final bool oilAlert = _telemetry['oilAlert'] == true || oilKm >= oilLimitKm;
     final bool buzzerOn = _telemetry['buzzerOn'] == true;
     final double oilProgress = (oilKm / oilLimitKm).clamp(0.0, 1.0);
@@ -494,14 +496,32 @@ class _TrackingPageState extends State<TrackingPage> {
                   ),
 
                   const SizedBox(height: 6),
-                  Text(
-                    _currentAddress,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textSecondary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.circle,
+                        size: 9,
+                        color: gpsFix
+                            ? AppColors.success
+                            : (isOnline ? AppColors.warning : AppColors.danger),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          gpsFix
+                              ? 'GPS Aktif • $_currentAddress'
+                              : (isOnline
+                                  ? 'ESP32 Online (Mencari satelit...) • $_currentAddress'
+                                  : 'ESP32 Offline (Belum ada data baru)'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

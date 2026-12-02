@@ -6,29 +6,32 @@ async function getVehicles(req, res, next) {
     const userId = req.user ? req.user.id : 1;
     const rows = await store.listVehicles(userId);
 
-    const formatted = rows.map(({ vehicle: v, lastPosition: p }) => ({
-      id: v.id,
-      userId: v.user_id,
-      name: v.name,
-      plate: v.plate,
-      isMotor: Boolean(v.is_motor),
-      status: v.status || 'connected',
-      createdAt: v.created_at,
-      telemetry: store.formatTelemetry(v),
-      lastPosition: p
-        ? {
-            lat: Number(p.lat),
-            lng: Number(p.lng),
-            address: p.address || '',
-            timestamp: p.timestamp,
-            speedKmh: Number(v.speed_kmh || 0),
-            odometerKm: Number(v.odometer_km || 0),
-            oilKm: Number(v.oil_km || 0),
-            satellites: Number(v.satellites || 0),
-            buzzerOn: Boolean(v.buzzer_on)
-          }
-        : null
-    }));
+    const formatted = rows.map(({ vehicle: v, lastPosition: p }) => {
+      const liveStatus = store.computeLiveStatus(v);
+      return {
+        id: v.id,
+        userId: v.user_id,
+        name: v.name,
+        plate: v.plate,
+        isMotor: Boolean(v.is_motor),
+        status: liveStatus,
+        createdAt: v.created_at,
+        telemetry: store.formatTelemetry(v),
+        lastPosition: p
+          ? {
+              lat: Number(p.lat),
+              lng: Number(p.lng),
+              address: p.address || '',
+              timestamp: p.timestamp,
+              speedKmh: Number(v.speed_kmh || 0),
+              odometerKm: Number(v.odometer_km || 0),
+              oilKm: Number(v.oil_km || 0),
+              satellites: Number(v.satellites || 0),
+              buzzerOn: Boolean(v.buzzer_on)
+            }
+          : null
+      };
+    });
 
     return res.status(200).json({ success: true, vehicles: formatted });
   } catch (error) {
@@ -58,7 +61,7 @@ async function getVehicleById(req, res, next) {
         name: vehicle.name,
         plate: vehicle.plate,
         isMotor: Boolean(vehicle.is_motor),
-        status: vehicle.status,
+        status: store.computeLiveStatus(vehicle),
         createdAt: vehicle.created_at,
         telemetry: store.formatTelemetry(vehicle),
         lastPosition: latestPosition || null

@@ -237,23 +237,34 @@ async function initStore() {
   initialized = true;
 }
 
+function computeLiveStatus(v) {
+  if (!v.last_telemetry_at) return 'disconnected';
+  const ageMs = Date.now() - new Date(v.last_telemetry_at).getTime();
+  if (Number.isNaN(ageMs) || ageMs > 15000) return 'disconnected';
+  return v.gps_fix ? 'connected' : 'searching';
+}
+
 function formatTelemetry(v) {
+  const liveStatus = computeLiveStatus(v);
+  const isOnline = liveStatus !== 'disconnected';
   return {
-    speedKmh: Number(v.speed_kmh || 0),
+    speedKmh: isOnline ? Number(v.speed_kmh || 0) : 0,
     maxSpeedKmh: Number(v.max_speed_kmh || 0),
     avgSpeedKmh: Number(v.avg_speed_kmh || 0),
     tripDistanceM: Number(v.trip_distance_m || 0),
     odometerKm: Number(v.odometer_km || 0),
     oilKm: Number(v.oil_km || 0),
     oilLimitKm: Number(v.oil_limit_km || 2000),
-    satellites: Number(v.satellites || 0),
-    hdop: Number(v.hdop || 0),
+    satellites: isOnline ? Number(v.satellites || 0) : 0,
+    hdop: isOnline ? Number(v.hdop || 0) : 0,
     courseDeg: Number(v.course_deg || 0),
     altitudeM: Number(v.altitude_m || 0),
-    gpsFix: Boolean(v.gps_fix),
-    moving: Boolean(v.moving),
+    gpsFix: liveStatus === 'connected',
+    isOnline,
+    liveStatus,
+    moving: isOnline && Boolean(v.moving),
     oilAlert: Boolean(v.oil_alert),
-    buzzerOn: Boolean(v.buzzer_on),
+    buzzerOn: isOnline && Boolean(v.buzzer_on),
     buzzerSilenced: Boolean(v.buzzer_silenced),
     lastTelemetryAt: v.last_telemetry_at ? new Date(v.last_telemetry_at).toISOString() : null
   };
@@ -261,6 +272,7 @@ function formatTelemetry(v) {
 
 const store = {
   initStore,
+  computeLiveStatus,
   formatTelemetry,
   mode: USE_PG ? 'postgresql' : (IS_VERCEL ? 'vercel-tmp-json' : 'local-json'),
 

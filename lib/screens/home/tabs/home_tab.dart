@@ -259,15 +259,23 @@ class HomeContent extends StatelessWidget {
                               Container(
                                 width: 7,
                                 height: 7,
-                                decoration: const BoxDecoration(
+                                decoration: BoxDecoration(
                                   shape: BoxShape.circle,
-                                  color: AppColors.success,
+                                  color: currentVehicle.isGpsFix
+                                      ? AppColors.success
+                                      : (currentVehicle.isGpsOnline
+                                          ? AppColors.warning
+                                          : AppColors.danger),
                                 ),
                               ),
                               const SizedBox(width: 5),
-                              const Text(
-                                'Terhubung',
-                                style: TextStyle(
+                              Text(
+                                currentVehicle.isGpsFix
+                                    ? 'GPS Aktif'
+                                    : (currentVehicle.isGpsOnline
+                                        ? 'Cari Satelit'
+                                        : 'Tidak Terhubung'),
+                                style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
@@ -490,18 +498,26 @@ class HomeContent extends StatelessWidget {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            currentVehicle.status == 'connected'
+                            currentVehicle.isGpsFix
                                 ? 'GPS Aktif'
-                                : 'Terhubung',
-                            style: const TextStyle(
+                                : (currentVehicle.isGpsOnline
+                                    ? 'Cari Satelit'
+                                    : 'GPS Offline'),
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.textPrimary,
+                              color: currentVehicle.isGpsFix
+                                  ? AppColors.textPrimary
+                                  : (currentVehicle.isGpsOnline
+                                      ? AppColors.warning
+                                      : AppColors.danger),
                             ),
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            'Baterai: ${currentVehicle.batteryLevel}% (Sehat)',
+                            currentVehicle.isGpsOnline
+                                ? '${currentVehicle.satellites} Satelit • ${currentVehicle.speedKmh.toStringAsFixed(0)} km/jam'
+                                : 'Perangkat ESP32 belum terhubung',
                             style: const TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 12,

@@ -17,6 +17,13 @@ class VehicleModel {
   int get satellites => (telemetry?['satellites'] as num?)?.toInt() ?? 0;
   bool get oilAlert => telemetry?['oilAlert'] == true;
   bool get buzzerOn => telemetry?['buzzerOn'] == true;
+  bool get isGpsOnline => status == 'connected' || status == 'searching';
+  bool get isGpsFix => status == 'connected';
+  String get statusLabel {
+    if (status == 'connected') return 'GPS Aktif';
+    if (status == 'searching') return 'Cari Satelit';
+    return 'Offline';
+  }
 
   const VehicleModel({
     this.id,

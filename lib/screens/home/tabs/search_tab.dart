@@ -183,8 +183,10 @@ class _SearchContentState extends State<SearchContent> {
                     : Icons.directions_car_rounded,
                 name: vehicle.name,
                 plate: vehicle.plate,
-                status: 'Terhubung',
-                statusColor: Colors.green,
+                status: vehicle.statusLabel,
+                statusColor: vehicle.isGpsFix
+                    ? Colors.green
+                    : (vehicle.isGpsOnline ? Colors.orange : Colors.red),
                 battery: vehicle.batteryLevel,
                 onTap: () => widget.onVehicleTap(vehicle),
               ),
