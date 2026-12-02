@@ -1,31 +1,21 @@
 {
-  "name": "jejakku-backend",
-  "version": "1.0.0",
-  "description": "Backend REST API untuk GPS Tracker Mobile App JEJAKKU",
+  "name": "jejakku-demo-backend",
+  "version": "1.2.0",
+  "description": "Backend REST API untuk JEJAKKU (DEMO) GPS Vehicle Tracker (Vercel & Local Ready)",
   "main": "src/app.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "start": "node src/app.js",
-    "dev": "nodemon src/app.js",
-    "test": "node test_api.js"
+    "dev": "node src/app.js"
   },
-  "keywords": [
-    "gps-tracker",
-    "express",
-    "sqlite",
-    "rest-api",
-    "flutter"
-  ],
-  "author": "Arya Cahyo",
-  "license": "ISC",
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
-    "sqlite3": "^5.1.7"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.9"
+    "pg": "^8.13.1"
   }
 }

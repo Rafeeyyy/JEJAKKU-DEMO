@@ -1,51 +1,12 @@
-const { dbAsync } = require('../config/database');
+const store = require('../config/store');
 
-function formatTelemetry(v) {
-  return {
-    speedKmh: v.speed_kmh || 0,
-    maxSpeedKmh: v.max_speed_kmh || 0,
-    avgSpeedKmh: v.avg_speed_kmh || 0,
-    tripDistanceM: v.trip_distance_m || 0,
-    odometerKm: v.odometer_km || 0,
-    oilKm: v.oil_km || 0,
-    oilLimitKm: v.oil_limit_km || 2000,
-    satellites: v.satellites || 0,
-    hdop: v.hdop || 0,
-    courseDeg: v.course_deg || 0,
-    altitudeM: v.altitude_m || 0,
-    gpsFix: Boolean(v.gps_fix),
-    moving: Boolean(v.moving),
-    oilAlert: Boolean(v.oil_alert),
-    buzzerOn: Boolean(v.buzzer_on),
-    buzzerSilenced: Boolean(v.buzzer_silenced),
-    lastTelemetryAt: v.last_telemetry_at || null
-  };
-}
-
-// GET /api/vehicles - Get semua kendaraan
+// GET /api/vehicles
 async function getVehicles(req, res, next) {
   try {
     const userId = req.user ? req.user.id : 1;
+    const rows = await store.listVehicles(userId);
 
-    const vehicles = await dbAsync.all(
-      `SELECT v.*,
-              p.lat as last_lat, p.lng as last_lng, p.address as last_address, p.timestamp as last_seen
-       FROM vehicles v
-       LEFT JOIN (
-         SELECT p1.*
-         FROM positions p1
-         INNER JOIN (
-           SELECT vehicle_id, MAX(id) as max_id
-           FROM positions
-           GROUP BY vehicle_id
-         ) p2 ON p1.id = p2.max_id
-       ) p ON v.id = p.vehicle_id
-       WHERE v.user_id = ?
-       ORDER BY v.id ASC`,
-      [userId]
-    );
-
-    const formatted = vehicles.map((v) => ({
+    const formatted = rows.map(({ vehicle: v, lastPosition: p }) => ({
       id: v.id,
       userId: v.user_id,
       name: v.name,
@@ -53,35 +14,33 @@ async function getVehicles(req, res, next) {
       isMotor: Boolean(v.is_motor),
       status: v.status || 'connected',
       createdAt: v.created_at,
-      telemetry: formatTelemetry(v),
-      lastPosition: v.last_lat !== null ? {
-        lat: v.last_lat,
-        lng: v.last_lng,
-        address: v.last_address,
-        timestamp: v.last_seen,
-        speedKmh: v.speed_kmh || 0,
-        odometerKm: v.odometer_km || 0,
-        oilKm: v.oil_km || 0,
-        satellites: v.satellites || 0,
-        buzzerOn: Boolean(v.buzzer_on)
-      } : null
+      telemetry: store.formatTelemetry(v),
+      lastPosition: p
+        ? {
+            lat: Number(p.lat),
+            lng: Number(p.lng),
+            address: p.address || '',
+            timestamp: p.timestamp,
+            speedKmh: Number(v.speed_kmh || 0),
+            odometerKm: Number(v.odometer_km || 0),
+            oilKm: Number(v.oil_km || 0),
+            satellites: Number(v.satellites || 0),
+            buzzerOn: Boolean(v.buzzer_on)
+          }
+        : null
     }));
 
-    return res.status(200).json({
-      success: true,
-      vehicles: formatted
-    });
+    return res.status(200).json({ success: true, vehicles: formatted });
   } catch (error) {
     next(error);
   }
 }
 
-// GET /api/vehicles/:id - Get detail kendaraan
+// GET /api/vehicles/:id
 async function getVehicleById(req, res, next) {
   try {
     const { id } = req.params;
-
-    const vehicle = await dbAsync.get('SELECT * FROM vehicles WHERE id = ?', [id]);
+    const vehicle = await store.getVehicle(id);
     if (!vehicle) {
       return res.status(404).json({
         success: false,
@@ -89,14 +48,7 @@ async function getVehicleById(req, res, next) {
       });
     }
 
-    const latestPosition = await dbAsync.get(
-      `SELECT lat, lng, address, timestamp, speed_kmh, odometer_km, oil_km, satellites
-       FROM positions
-       WHERE vehicle_id = ?
-       ORDER BY id DESC
-       LIMIT 1`,
-      [id]
-    );
+    const latestPosition = await store.getLatestPosition(id);
 
     return res.status(200).json({
       success: true,
@@ -108,7 +60,7 @@ async function getVehicleById(req, res, next) {
         isMotor: Boolean(vehicle.is_motor),
         status: vehicle.status,
         createdAt: vehicle.created_at,
-        telemetry: formatTelemetry(vehicle),
+        telemetry: store.formatTelemetry(vehicle),
         lastPosition: latestPosition || null
       }
     });
@@ -117,7 +69,7 @@ async function getVehicleById(req, res, next) {
   }
 }
 
-// POST /api/vehicles - Tambah kendaraan baru
+// POST /api/vehicles
 async function createVehicle(req, res, next) {
   try {
     const userId = req.user ? req.user.id : 1;
@@ -130,11 +82,8 @@ async function createVehicle(req, res, next) {
       });
     }
 
-    const existing = await dbAsync.get(
-      'SELECT id FROM vehicles WHERE plate = ?',
-      [plate.trim().toUpperCase()]
-    );
-
+    const cleanPlate = plate.trim().toUpperCase();
+    const existing = await store.findVehicleByPlate(cleanPlate);
     if (existing) {
       return res.status(409).json({
         success: false,
@@ -142,24 +91,24 @@ async function createVehicle(req, res, next) {
       });
     }
 
-    const isMotorVal = isMotor !== undefined ? (isMotor ? 1 : 0) : 1;
-    const vehicleStatus = status ? status.trim() : 'connected';
-
-    const result = await dbAsync.run(
-      `INSERT INTO vehicles (user_id, name, plate, is_motor, status) VALUES (?, ?, ?, ?, ?)`,
-      [userId, name.trim(), plate.trim().toUpperCase(), isMotorVal, vehicleStatus]
-    );
+    const created = await store.createVehicle({
+      userId,
+      name: name.trim(),
+      plate: cleanPlate,
+      isMotor: isMotor !== undefined ? Boolean(isMotor) : true,
+      status: status ? status.trim() : 'connected'
+    });
 
     return res.status(201).json({
       success: true,
       message: 'Kendaraan berhasil ditambahkan',
       vehicle: {
-        id: result.lastID,
-        userId,
-        name: name.trim(),
-        plate: plate.trim().toUpperCase(),
-        isMotor: Boolean(isMotorVal),
-        status: vehicleStatus
+        id: created.id,
+        userId: created.user_id,
+        name: created.name,
+        plate: created.plate,
+        isMotor: Boolean(created.is_motor),
+        status: created.status
       }
     });
   } catch (error) {
@@ -167,11 +116,11 @@ async function createVehicle(req, res, next) {
   }
 }
 
-// DELETE /api/vehicles/:id - Hapus kendaraan
+// DELETE /api/vehicles/:id
 async function deleteVehicle(req, res, next) {
   try {
     const { id } = req.params;
-    const existing = await dbAsync.get('SELECT id FROM vehicles WHERE id = ?', [id]);
+    const existing = await store.getVehicle(id);
     if (!existing) {
       return res.status(404).json({
         success: false,
@@ -179,9 +128,7 @@ async function deleteVehicle(req, res, next) {
       });
     }
 
-    await dbAsync.run('DELETE FROM positions WHERE vehicle_id = ?', [id]);
-    await dbAsync.run('DELETE FROM vehicles WHERE id = ?', [id]);
-
+    await store.deleteVehicle(id);
     return res.status(200).json({
       success: true,
       message: 'Vehicle deleted successfully'
@@ -191,15 +138,15 @@ async function deleteVehicle(req, res, next) {
   }
 }
 
-// === KONTROL DARI APLIKASI KE ESP32 (BUZZER & ODOMETER 2000 KM) ===
-
+// === KONTROL DARI APLIKASI KE ESP32 ===
 async function queueBuzzerOff(req, res, next) {
   try {
-    const { id } = req.params;
-    await dbAsync.run(
-      `UPDATE vehicles SET cmd_buzzer_off = 1, cmd_buzzer_test = 0, buzzer_on = 0, buzzer_silenced = 1 WHERE id = ?`,
-      [id]
-    );
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_buzzer_off: true,
+      cmd_buzzer_test: false,
+      buzzer_on: false,
+      buzzer_silenced: true
+    });
     return res.json({ success: true, message: 'Perintah MATIKAN BUZZER dikirim ke ESP32' });
   } catch (error) {
     next(error);
@@ -208,11 +155,12 @@ async function queueBuzzerOff(req, res, next) {
 
 async function queueBuzzerTest(req, res, next) {
   try {
-    const { id } = req.params;
-    await dbAsync.run(
-      `UPDATE vehicles SET cmd_buzzer_test = 1, cmd_buzzer_off = 0, buzzer_on = 1, buzzer_silenced = 0 WHERE id = ?`,
-      [id]
-    );
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_buzzer_test: true,
+      cmd_buzzer_off: false,
+      buzzer_on: true,
+      buzzer_silenced: false
+    });
     return res.json({ success: true, message: 'Perintah TES BUZZER dikirim ke ESP32' });
   } catch (error) {
     next(error);
@@ -221,11 +169,13 @@ async function queueBuzzerTest(req, res, next) {
 
 async function queueResetOil(req, res, next) {
   try {
-    const { id } = req.params;
-    await dbAsync.run(
-      `UPDATE vehicles SET cmd_reset_oil = 1, oil_km = 0, oil_alert = 0, buzzer_on = 0, buzzer_silenced = 0 WHERE id = ?`,
-      [id]
-    );
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_reset_oil: true,
+      oil_km: 0,
+      oil_alert: false,
+      buzzer_on: false,
+      buzzer_silenced: false
+    });
     return res.json({ success: true, message: 'Perintah RESET SERVIS OLI dikirim ke ESP32' });
   } catch (error) {
     next(error);
@@ -234,11 +184,15 @@ async function queueResetOil(req, res, next) {
 
 async function queueResetOdo(req, res, next) {
   try {
-    const { id } = req.params;
-    await dbAsync.run(
-      `UPDATE vehicles SET cmd_reset_odo = 1, odometer_km = 0, oil_km = 0, trip_distance_m = 0, oil_alert = 0, buzzer_on = 0, buzzer_silenced = 0 WHERE id = ?`,
-      [id]
-    );
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_reset_odo: true,
+      odometer_km: 0,
+      oil_km: 0,
+      trip_distance_m: 0,
+      oil_alert: false,
+      buzzer_on: false,
+      buzzer_silenced: false
+    });
     return res.json({ success: true, message: 'Perintah RESET ODOMETER ke 0 km dikirim ke ESP32' });
   } catch (error) {
     next(error);
@@ -247,11 +201,11 @@ async function queueResetOdo(req, res, next) {
 
 async function queueResetTrip(req, res, next) {
   try {
-    const { id } = req.params;
-    await dbAsync.run(
-      `UPDATE vehicles SET cmd_reset_trip = 1, trip_distance_m = 0, max_speed_kmh = 0 WHERE id = ?`,
-      [id]
-    );
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_reset_trip: true,
+      trip_distance_m: 0,
+      max_speed_kmh: 0
+    });
     return res.json({ success: true, message: 'Perintah RESET TRIP dikirim ke ESP32' });
   } catch (error) {
     next(error);
@@ -260,19 +214,18 @@ async function queueResetTrip(req, res, next) {
 
 async function queueSimulateOil(req, res, next) {
   try {
-    const { id } = req.params;
     const km = parseFloat(req.body?.km ?? 2000) || 2000;
-    await dbAsync.run(
-      `UPDATE vehicles SET
-         cmd_set_oil_km = ?,
-         oil_km = ?,
-         odometer_km = CASE WHEN odometer_km < ? THEN ? ELSE odometer_km END,
-         oil_alert = CASE WHEN ? >= oil_limit_km THEN 1 ELSE 0 END,
-         buzzer_on = CASE WHEN ? >= oil_limit_km THEN 1 ELSE 0 END,
-         buzzer_silenced = 0
-       WHERE id = ?`,
-      [km, km, km, km, km, km, id]
-    );
+    const v = await store.getVehicle(req.params.id);
+    const curOdo = Number(v?.odometer_km || 0);
+    const limitKm = Number(v?.oil_limit_km || 2000);
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_set_oil_km: km,
+      oil_km: km,
+      odometer_km: curOdo < km ? km : curOdo,
+      oil_alert: km >= limitKm,
+      buzzer_on: km >= limitKm,
+      buzzer_silenced: false
+    });
     return res.json({ success: true, message: `Simulasi ${km} km dikirim ke ESP32` });
   } catch (error) {
     next(error);
@@ -281,8 +234,7 @@ async function queueSimulateOil(req, res, next) {
 
 async function clearHistory(req, res, next) {
   try {
-    const { id } = req.params;
-    await dbAsync.run('DELETE FROM positions WHERE vehicle_id = ?', [id]);
+    await store.clearHistory(req.params.id);
     return res.json({ success: true, message: 'Riwayat rute kendaraan dibersihkan' });
   } catch (error) {
     next(error);

@@ -4,7 +4,7 @@ const morgan = require('morgan');
 const dotenv = require('dotenv');
 const path = require('path');
 const os = require('os');
-const { initDatabase } = require('./config/database');
+const store = require('./config/store');
 const requestLogger = require('./middleware/logger');
 
 dotenv.config();
@@ -23,49 +23,33 @@ app.use(express.urlencoded({ extended: true }));
 app.use(morgan('dev'));
 app.use(requestLogger);
 
+// Pastikan store siap pada setiap request (penting untuk Vercel serverless)
+app.use(async (req, res, next) => {
+  try {
+    await store.initStore();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Serve JEJAKKU (DEMO) Mobile & Desktop Web App + Logo
-app.use('/demo', express.static(path.join(__dirname, '../public')));
-app.use('/assets', express.static(path.join(__dirname, '../../assets')));
+const publicDir = path.join(__dirname, '../public');
+app.use('/demo', express.static(publicDir));
 
 const authRoutes = require('./routes/auth');
 const vehicleRoutes = require('./routes/vehicles');
 const positionRoutes = require('./routes/positions');
 
 app.get('/', (req, res) => {
-  res.redirect('/demo');
-});
-
-app.get('/api/info', (req, res) => {
-  res.json({
-    name: 'JEJAKKU (DEMO) GPS Tracker API',
-    version: '1.1.0-demo',
-    status: 'online',
-    endpoints: {
-      auth: ['POST /api/auth/login', 'POST /api/auth/register'],
-      vehicles: [
-        'GET /api/vehicles',
-        'POST /api/vehicles',
-        'GET /api/vehicles/:id',
-        'POST /api/vehicles/:id/buzzer-off',
-        'POST /api/vehicles/:id/buzzer-test',
-        'POST /api/vehicles/:id/reset-oil',
-        'POST /api/vehicles/:id/reset-odo',
-        'POST /api/vehicles/:id/simulate-oil'
-      ],
-      positions: [
-        'POST /api/positions',
-        'GET /api/positions/:vehicleId',
-        'GET /api/positions/:vehicleId/history'
-      ],
-      health: 'GET /api/health'
-    }
-  });
+  res.redirect('/demo/');
 });
 
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     app: 'JEJAKKU (DEMO)',
+    storage: store.mode,
     uptime: process.uptime(),
     timestamp: new Date().toISOString()
   });
@@ -96,35 +80,30 @@ function getLanIps() {
   const nets = os.networkInterfaces();
   for (const name of Object.keys(nets)) {
     for (const net of nets[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) {
-        ips.push(net.address);
-      }
+      if (net.family === 'IPv4' && !net.internal) ips.push(net.address);
     }
   }
   return ips;
 }
 
-async function startServer() {
-  try {
-    await initDatabase();
-
+// Jalankan server lokal hanya jika bukan di Vercel serverless
+if (!process.env.VERCEL && require.main === module) {
+  store.initStore().then(() => {
     app.listen(PORT, '0.0.0.0', () => {
       const lanIps = getLanIps();
       console.log('====================================================');
-      console.log(` JEJAKKU (DEMO) Backend running on port ${PORT}`);
-      console.log(` Laptop URL : http://localhost:${PORT}/demo`);
+      console.log(` JEJAKKU (DEMO) Backend running on port ${PORT} (${store.mode})`);
+      console.log(` Laptop URL : http://localhost:${PORT}/demo/`);
       lanIps.forEach((ip) => {
-        console.log(` WiFi/HP URL: http://${ip}:${PORT}/demo`);
+        console.log(` WiFi/HP URL: http://${ip}:${PORT}/demo/`);
         console.log(` ESP32 POST : http://${ip}:${PORT}/api/positions`);
       });
       console.log('====================================================');
     });
-  } catch (error) {
-    console.error('❌ Gagal menjalankan server:', error);
+  }).catch((error) => {
+    console.error('Gagal menjalankan server:', error);
     process.exit(1);
-  }
+  });
 }
-
-startServer();
 
 module.exports = app;

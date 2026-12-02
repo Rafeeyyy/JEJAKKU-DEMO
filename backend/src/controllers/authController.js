@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { dbAsync } = require('../config/database');
+const store = require('../config/store');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'jejakku_super_secret_jwt_key_2026';
 
@@ -15,11 +15,7 @@ async function login(req, res, next) {
       });
     }
 
-    const user = await dbAsync.get(
-      'SELECT id, username, email, password, name FROM users WHERE username = ?',
-      [username.trim()]
-    );
-
+    const user = await store.findUserByLogin(username);
     if (!user || user.password !== password) {
       return res.status(401).json({
         success: false,
@@ -65,12 +61,7 @@ async function register(req, res, next) {
       });
     }
 
-    // Cek apakah username atau email sudah terdaftar
-    const existing = await dbAsync.get(
-      'SELECT id, username, email FROM users WHERE username = ? OR email = ?',
-      [username.trim(), email.trim()]
-    );
-
+    const existing = await store.findUserConflict(username.trim(), email.trim());
     if (existing) {
       return res.status(409).json({
         success: false,
@@ -81,20 +72,21 @@ async function register(req, res, next) {
     }
 
     const displayName = name ? name.trim() : username.trim();
-
-    const result = await dbAsync.run(
-      `INSERT INTO users (username, email, password, name) VALUES (?, ?, ?, ?)`,
-      [username.trim(), email.trim(), password, displayName]
-    );
+    const created = await store.createUser({
+      username: username.trim(),
+      email: email.trim(),
+      password,
+      name: displayName
+    });
 
     return res.status(201).json({
       success: true,
       message: 'User registered successfully',
       user: {
-        id: result.lastID,
-        username: username.trim(),
-        name: displayName,
-        email: email.trim()
+        id: created.id,
+        username: created.username,
+        name: created.name,
+        email: created.email
       }
     });
   } catch (error) {
@@ -102,7 +94,4 @@ async function register(req, res, next) {
   }
 }
 
-module.exports = {
-  login,
-  register
-};
+module.exports = { login, register };

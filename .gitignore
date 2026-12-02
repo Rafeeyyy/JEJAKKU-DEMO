@@ -54,3 +54,4 @@ app.*.map.json
 # Node.js backend
 backend/node_modules/
 backend/database.sqlite
+backend/database.json
