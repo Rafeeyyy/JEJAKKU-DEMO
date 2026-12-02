@@ -12,17 +12,9 @@ class ApiService {
   // Timeout standar untuk request API jika terhubung ke server eksternal
   static const Duration requestTimeout = Duration(seconds: 7);
 
-  // Base URL otomatis mengarah ke backend JEJAKKU (DEMO) di Wi-Fi laptop
+  // Base URL otomatis mengarah ke backend cloud Vercel JEJAKKU (DEMO)
   static String get defaultBaseUrl {
-    if (kIsWeb) {
-      return 'http://localhost:3000';
-    }
-    try {
-      if (Platform.isAndroid) {
-        return 'http://192.168.1.16:3000';
-      }
-    } catch (_) {}
-    return 'http://localhost:3000';
+    return 'https://jejakku-demo.vercel.app';
   }
 
   static String baseUrl = defaultBaseUrl;
