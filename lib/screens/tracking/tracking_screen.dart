@@ -370,7 +370,7 @@ class _TrackingPageState extends State<TrackingPage> {
 
                   const SizedBox(height: 10),
 
-                  // Tombol Utama: Matikan Buzzer & Reset Oli
+                  // Tombol Utama: Matikan Buzzer & Reset Oli & Odo
                   Row(
                     children: [
                       Expanded(
@@ -410,16 +410,43 @@ class _TrackingPageState extends State<TrackingPage> {
                           ),
                           icon: const Icon(Icons.build_circle_outlined, size: 18),
                           label: const Text(
-                            'Reset Oli',
+                            'Reset Oli & Odo',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          onPressed: () => _sendAction(
-                            ApiService.resetOilService,
-                            'Servis oli 2.000 km di-reset ke 0 km',
-                          ),
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Reset Oli & Odometer?'),
+                                content: const Text(
+                                  'Penghitung servis oli (2.000 km) dan Total Odometer akan dikembalikan ke 0 km.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('Batal'),
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primary,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('Ya, Reset'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (ok == true) {
+                              await _sendAction(
+                                ApiService.resetOdometer,
+                                'Oli & Total Odometer di-reset ke 0 km',
+                              );
+                            }
+                          },
                         ),
                       ),
                     ],
@@ -427,7 +454,7 @@ class _TrackingPageState extends State<TrackingPage> {
 
                   const SizedBox(height: 6),
 
-                  // Tombol Simulasi / Tes
+                  // [TOMBOL TES SEMENTARA — HAPUS ROW INI SAAT PRODUKSI 100%]
                   Row(
                     children: [
                       Expanded(
@@ -446,7 +473,7 @@ class _TrackingPageState extends State<TrackingPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: OutlinedButton(
                           style: OutlinedButton.styleFrom(
@@ -459,24 +486,6 @@ class _TrackingPageState extends State<TrackingPage> {
                           ),
                           child: const Text(
                             'Tes Buzzer',
-                            style: TextStyle(fontSize: 11),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            foregroundColor: AppColors.danger,
-                            side: const BorderSide(color: AppColors.danger),
-                          ),
-                          onPressed: () => _sendAction(
-                            ApiService.resetOdometer,
-                            'Total Odometer di-reset ke 0 km',
-                          ),
-                          child: const Text(
-                            'Reset Odo',
                             style: TextStyle(fontSize: 11),
                           ),
                         ),
