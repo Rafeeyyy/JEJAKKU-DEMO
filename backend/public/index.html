@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>JEJAKKU (DEMO) — GPS Vehicle Tracker</title>
+  <link rel="manifest" href="/demo/manifest.json" />
+  <meta name="theme-color" content="#087789" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="JEJAKKU DEMO" />
+  <link rel="apple-touch-icon" href="/assets/images/logo.png" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --primary: #087789;
+      --primary-light: #e8f4f6;
+      --primary-dark: #065c6a;
+      --bg: #f4fafb;
+      --surface: #ffffff;
+      --text: #172033;
+      --text-sec: #4a5568;
+      --muted: #64748b;
+      --success: #2ecc71;
+      --warning: #f39c12;
+      --danger: #e74c3c;
+      --border: rgba(8, 119, 137, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 28px; }
+
+    /* Header matching JEJAKKU Flutter AppColors.primary */
+    .app-header {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 500;
+      box-shadow: 0 4px 14px rgba(6, 92, 106, 0.22);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 34px; height: 34px; border-radius: 9px; background: #fff; padding: 2px; object-fit: contain; }
+    .brand-title { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.03em; }
+    .demo-pill {
+      background: #f59e0b;
+      color: #172033;
+      font-size: 0.65rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+    .brand-sub { font-size: 0.72rem; opacity: 0.88; margin-top: 1px; }
+    .vehicle-select {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      outline: none;
+      max-width: 210px;
+    }
+    .vehicle-select option { color: var(--text); }
+
+    .container {
+      max-width: 1120px;
+      margin: 14px auto 0;
+      padding: 0 14px;
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 860px) {
+      .container { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px;
+      box-shadow: 0 4px 16px rgba(23, 32, 51, 0.04);
+    }
+    .card-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--primary);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Map Card */
+    .map-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+    .map-top {
+      padding: 12px 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+    .status-chip.online { background: rgba(46, 204, 113, 0.16); color: #168043; }
+    .status-chip.wait { background: rgba(243, 156, 18, 0.16); color: #a86400; }
+    .status-chip.offline { background: rgba(231, 76, 60, 0.14); color: #b82c1d; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+    #map { width: 100%; height: 430px; z-index: 1; }
+    @media (max-width: 860px) { #map { height: 300px; } }
+
+    .map-footer {
+      padding: 10px 15px;
+      font-size: 0.8rem;
+      color: var(--text-sec);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: #fafdfe;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Right column */
+    .side-stack { display: flex; flex-direction: column; gap: 14px; }
+
+    /* Speed Hero */
+    .speed-hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(135deg, var(--primary-light), #ffffff);
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+    }
+    .speed-big {
+      font-size: 2.8rem;
+      font-weight: 900;
+      color: var(--primary);
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .speed-unit { font-size: 0.78rem; font-weight: 700; color: var(--text-sec); margin-top: 4px; }
+    .speed-meta { text-align: right; font-size: 0.8rem; color: var(--text-sec); line-height: 1.65; }
+    .speed-meta b { color: var(--text); }
+
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .stat-label { font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .stat-val { font-size: 1.15rem; font-weight: 800; color: var(--text); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .stat-sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    /* Oil 2000 km & Buzzer Card */
+    .oil-card.alert {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 3px rgba(231, 76, 60, 0.16);
+    }
+    .alert-banner {
+      display: none;
+      background: #fdecec;
+      border: 1px solid #f5b7b1;
+      color: #b02a1d;
+      font-weight: 800;
+      font-size: 0.82rem;
+      padding: 10px 12px;
+      border-radius: 10px;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+    .alert-banner.show { display: block; animation: pulseRed 1.2s infinite; }
+    @keyframes pulseRed {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.45); }
+      50% { box-shadow: 0 0 12px 2px rgba(231, 76, 60, 0.25); }
+    }
+
+    .buzzer-pill {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #475569;
+    }
+    .buzzer-pill.on { background: var(--danger); color: #fff; }
+    .buzzer-pill.muted { background: #fef3c7; color: #92400e; }
+
+    .bar-track {
+      width: 100%;
+      height: 11px;
+      border-radius: 999px;
+      background: #e2eef0;
+      overflow: hidden;
+      margin: 8px 0 4px;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--primary), #17a2b8);
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+    .bar-fill.warn { background: linear-gradient(90deg, #f39c12, #f1c40f); }
+    .bar-fill.due { background: linear-gradient(90deg, #c0392b, #e74c3c); }
+
+    .bar-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      color: var(--text-sec);
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+    .btn-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+    .btn {
+      padding: 10px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: center;
+    }
+    .btn:hover { filter: brightness(0.96); }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .btn-danger-outline { background: #fff5f5; color: #c0392b; border-color: #f5b7b1; }
+    .btn-sm { padding: 7px 8px; font-size: 0.74rem; }
+
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(14px);
+      background: var(--text);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 9999;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img src="/assets/images/logo.png" alt="JEJAKKU" onerror="this.style.display='none'" />
+      <div>
+        <div class="brand-title">JEJAKKU <span class="demo-pill">DEMO</span></div>
+        <div class="brand-sub">GPS Vehicle Tracker &amp; Servis Oli 2000 km</div>
+      </div>
+    </div>
+    <select id="vehicleSelect" class="vehicle-select"></select>
+  </header>
+
+  <main class="container">
+    <!-- MAP & ROUTE -->
+    <section class="card map-card">
+      <div class="map-top">
+        <div>
+          <strong id="vehName" style="font-size:0.95rem;">Memuat kendaraan...</strong>
+          <span id="vehPlate" style="font-size:0.76rem;color:var(--muted);margin-left:6px;"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span id="liveChip" class="status-chip wait"><span class="dot"></span> Menunggu ESP32</span>
+          <button class="btn btn-sm" onclick="clearRoute()">Hapus Rute</button>
+        </div>
+      </div>
+      <div id="map"></div>
+      <div class="map-footer">
+        <span id="addrText">Koordinat: --</span>
+        <span id="lastSeenText">Update: --</span>
+      </div>
+    </section>
+
+    <!-- TELEMETRY + OIL 2000 KM + BUZZER -->
+    <section class="side-stack">
+      <div class="card">
+        <div class="card-title">
+          <span>Telemetri Real-Time ESP32</span>
+          <span id="satBadge" style="font-size:0.74rem;color:var(--text-sec);">0 Satelit</span>
+        </div>
+
+        <div class="speed-hero">
+          <div>
+            <div id="speedVal" class="speed-big">0.0</div>
+            <div class="speed-unit">KM / JAM</div>
+          </div>
+          <div class="speed-meta">
+            <div>Status: <b id="moveStatus">DIAM</b></div>
+            <div>Maks: <b id="maxSpeedVal">0.0 km/jam</b></div>
+            <div>Rata-rata: <b id="avgSpeedVal">0.0 km/jam</b></div>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Jarak Trip Ini</div>
+            <div id="tripDistVal" class="stat-val">0.00 km</div>
+            <div id="tripDistM" class="stat-sub">0 meter</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Akurasi &amp; Elevasi</div>
+            <div id="hdopVal" class="stat-val">HDOP --</div>
+            <div id="altVal" class="stat-sub">Alt: -- m</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ODOMETER & OIL SERVICE 2000 KM -->
+      <div id="oilCard" class="card oil-card">
+        <div class="card-title">
+          <span>Total Jarak &amp; Servis Oli (2.000 km)</span>
+          <span id="buzzerPill" class="buzzer-pill">BUZZER: MATI</span>
+        </div>
+
+        <div id="alertBanner" class="alert-banner">
+          SUDAH 2.000 KM — WAKTUNYA GANTI OLI! (BUZZER AKTIF)
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Total Odometer</div>
+            <div id="odoVal" class="stat-val">0.00 km</div>
+            <div class="stat-sub">Tersimpan permanen</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Sisa Servis Oli</div>
+            <div id="oilRemainVal" class="stat-val">2000.0 km</div>
+            <div class="stat-sub">Target: 2.000 km</div>
+          </div>
+        </div>
+
+        <div class="bar-track">
+          <div id="oilBarFill" class="bar-fill"></div>
+        </div>
+        <div class="bar-meta">
+          <span id="oilUsedText">0.00 / 2000 km</span>
+          <span id="oilPctText">0.0%</span>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnBuzzerOff" class="btn btn-danger" onclick="sendCmd('buzzer-off')">Matikan Buzzer</button>
+          <button class="btn btn-primary" onclick="confirmResetOil()">Catat Servis (Reset Oli)</button>
+        </div>
+        <div class="btn-row-3">
+          <button class="btn btn-sm" onclick="sendCmd('simulate-oil', { km: 2000 })">Simulasi 2000 km</button>
+          <button class="btn btn-sm" onclick="sendCmd('buzzer-test')">Tes Buzzer</button>
+          <button class="btn btn-sm btn-danger-outline" onclick="confirmResetOdo()">Reset Odo</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let vehicles = [];
+    let selectedVehicleId = 1;
+    let map, polyline, marker;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    function initMap() {
+      map = L.map('map').setView([-7.743462, 110.354662], 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+      polyline = L.polyline([], { color: '#087789', weight: 4.5, opacity: 0.9 }).addTo(map);
+      marker = L.circleMarker([-7.743462, 110.354662], {
+        radius: 9,
+        color: '#ffffff',
+        weight: 3,
+        fillColor: '#087789',
+        fillOpacity: 1
+      }).addTo(map);
+    }
+
+    async function loadVehicles() {
+      const res = await fetch('/api/vehicles');
+      const data = await res.json();
+      vehicles = data.vehicles || [];
+      const sel = document.getElementById('vehicleSelect');
+      sel.innerHTML = '';
+      vehicles.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = `${v.name} (${v.plate})`;
+        sel.appendChild(opt);
+      });
+      if (vehicles.length) {
+        selectedVehicleId = vehicles[0].id;
+        sel.value = selectedVehicleId;
+        updateVehicleHeader();
+      }
+    }
+
+    function updateVehicleHeader() {
+      const v = vehicles.find((x) => String(x.id) === String(selectedVehicleId));
+      if (!v) return;
+      document.getElementById('vehName').textContent = v.name;
+      document.getElementById('vehPlate').textContent = v.plate;
+    }
+
+    async function fetchLiveData() {
+      if (!selectedVehicleId) return;
+      try {
+        const res = await fetch(`/api/positions/${selectedVehicleId}/history?limit=250`);
+        const data = await res.json();
+        if (!data.success) return;
+
+        const t = data.telemetry || {};
+        const hist = data.history || [];
+
+        // Live status badge
+        const chip = document.getElementById('liveChip');
+        const ageSec = t.lastTelemetryAt
+          ? (Date.now() - new Date(t.lastTelemetryAt).getTime()) / 1000
+          : 9999;
+
+        if (ageSec < 12 && t.gpsFix) {
+          chip.className = 'status-chip online';
+          chip.innerHTML = '<span class="dot"></span> ESP32 LIVE · GPS FIX';
+        } else if (ageSec < 12) {
+          chip.className = 'status-chip wait';
+          chip.innerHTML = '<span class="dot"></span> ESP32 ONLINE · Cari Satelit';
+        } else {
+          chip.className = 'status-chip offline';
+          chip.innerHTML = '<span class="dot"></span> Menunggu Data ESP32';
+        }
+
+        // Telemetry
+        document.getElementById('speedVal').textContent = Number(t.speedKmh || 0).toFixed(1);
+        document.getElementById('maxSpeedVal').textContent = `${Number(t.maxSpeedKmh || 0).toFixed(1)} km/jam`;
+        document.getElementById('avgSpeedVal').textContent = `${Number(t.avgSpeedKmh || 0).toFixed(1)} km/jam`;
+        document.getElementById('moveStatus').textContent = t.moving ? 'BERGERAK' : 'DIAM';
+        document.getElementById('satBadge').textContent = `${t.satellites || 0} Satelit`;
+
+        const tripM = Number(t.tripDistanceM || 0);
+        document.getElementById('tripDistVal').textContent = `${(tripM / 1000).toFixed(2)} km`;
+        document.getElementById('tripDistM').textContent = `${tripM.toFixed(0)} meter`;
+        document.getElementById('hdopVal').textContent = t.hdop ? `HDOP ${Number(t.hdop).toFixed(2)}` : 'HDOP --';
+        document.getElementById('altVal').textContent = `Alt: ${Number(t.altitudeM || 0).toFixed(1)} m`;
+
+        // Odometer & Oil 2000 km & Buzzer
+        const odoKm = Number(t.odometerKm || 0);
+        const oilKm = Number(t.oilKm || 0);
+        const limitKm = Number(t.oilLimitKm || 2000);
+        const remain = limitKm - oilKm;
+        const pct = Math.min(100, Math.max(0, (oilKm / limitKm) * 100));
+
+        document.getElementById('odoVal').textContent = `${odoKm.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km`;
+        document.getElementById('oilRemainVal').textContent = remain > 0
+          ? `${remain.toFixed(1)} km`
+          : `LEWAT ${Math.abs(remain).toFixed(1)} km`;
+        document.getElementById('oilUsedText').textContent = `${oilKm.toFixed(2)} / ${limitKm.toFixed(0)} km`;
+        document.getElementById('oilPctText').textContent = `${pct.toFixed(1)}%`;
+
+        const bar = document.getElementById('oilBarFill');
+        bar.style.width = `${pct}%`;
+        bar.className = 'bar-fill' + (t.oilAlert ? ' due' : pct >= 80 ? ' warn' : '');
+
+        document.getElementById('oilCard').classList.toggle('alert', Boolean(t.buzzerOn || t.oilAlert));
+        document.getElementById('alertBanner').classList.toggle('show', Boolean(t.oilAlert));
+
+        const bp = document.getElementById('buzzerPill');
+        if (t.buzzerOn) {
+          bp.textContent = 'BUZZER: BERBUNYI!';
+          bp.className = 'buzzer-pill on';
+        } else if (t.oilAlert && t.buzzerSilenced) {
+          bp.textContent = 'BUZZER: DIMATIKAN';
+          bp.className = 'buzzer-pill muted';
+        } else {
+          bp.textContent = 'BUZZER: MATI';
+          bp.className = 'buzzer-pill';
+        }
+
+        // Map route
+        if (hist.length > 0) {
+          const coords = hist.map((p) => [p.lat, p.lng]);
+          polyline.setLatLngs(coords);
+          const last = hist[hist.length - 1];
+          marker.setLatLng([last.lat, last.lng]);
+          map.panTo([last.lat, last.lng], { animate: true });
+          document.getElementById('addrText').textContent =
+            `${last.lat.toFixed(6)}, ${last.lng.toFixed(6)} · ${hist.length} titik`;
+          document.getElementById('lastSeenText').textContent =
+            `Update: ${new Date(last.timestamp).toLocaleTimeString('id-ID')}`;
+        } else {
+          polyline.setLatLngs([]);
+          document.getElementById('addrText').textContent = 'Belum ada titik rute GPS';
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    async function sendCmd(action, body = {}) {
+      const res = await fetch(`/api/vehicles/${selectedVehicleId}/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      showToast(data.message || 'Perintah dikirim ke ESP32');
+      fetchLiveData();
+    }
+
+    function confirmResetOil() {
+      if (confirm('Motor sudah ganti oli? Penghitung 2.000 km akan di-reset ke 0 km.')) {
+        sendCmd('reset-oil');
+      }
+    }
+
+    function confirmResetOdo() {
+      if (confirm('Reset Total Odometer dan Servis Oli kembali ke 0.00 km?')) {
+        sendCmd('reset-odo');
+      }
+    }
+
+    async function clearRoute() {
+      if (!confirm('Hapus riwayat garis rute di peta untuk kendaraan ini?')) return;
+      await fetch(`/api/vehicles/${selectedVehicleId}/history`, { method: 'DELETE' });
+      showToast('Riwayat rute dibersihkan');
+      fetchLiveData();
+    }
+
+    document.getElementById('vehicleSelect').addEventListener('change', (e) => {
+      selectedVehicleId = e.target.value;
+      updateVehicleHeader();
+      fetchLiveData();
+    });
+
+    initMap();
+    loadVehicles().then(() => {
+      fetchLiveData();
+      setInterval(fetchLiveData, 2000);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "JEJAKKU (DEMO) - GPS Tracker",
+  "short_name": "JEJAKKU DEMO",
+  "start_url": "/demo/",
+  "display": "standalone",
+  "background_color": "#087789",
+  "theme_color": "#087789",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/assets/images/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

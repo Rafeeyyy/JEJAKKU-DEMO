@@ -1,0 +1,538 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import '../../core/constants/app_colors.dart';
+import '../../models/vehicle_model.dart';
+import '../../services/api_service.dart';
+
+class TrackingPage extends StatefulWidget {
+  final VehicleModel vehicle;
+
+  const TrackingPage({super.key, required this.vehicle});
+
+  @override
+  State<TrackingPage> createState() => _TrackingPageState();
+}
+
+class _TrackingPageState extends State<TrackingPage> {
+  static const LatLng jogjaDefault = LatLng(-7.743462, 110.354662);
+  late final MapController _mapController;
+  Timer? _pollTimer;
+
+  List<LatLng> _route = [];
+  bool _isLoading = false;
+  bool _hasCenteredOnce = false;
+  String _currentAddress = 'Menunggu sinyal GPS ESP32...';
+  Map<String, dynamic> _telemetry = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _mapController = MapController();
+
+    if (widget.vehicle.telemetry != null) {
+      _telemetry = Map<String, dynamic>.from(widget.vehicle.telemetry!);
+    }
+
+    if (widget.vehicle.lastPosition != null) {
+      final lat = (widget.vehicle.lastPosition!['lat'] as num?)?.toDouble();
+      final lng = (widget.vehicle.lastPosition!['lng'] as num?)?.toDouble();
+      if (lat != null && lng != null && (lat != 0 || lng != 0)) {
+        _route = [LatLng(lat, lng)];
+        if (widget.vehicle.lastPosition!['address'] != null) {
+          _currentAddress = widget.vehicle.lastPosition!['address'].toString();
+        }
+      }
+    }
+
+    _fetchLiveTracking(showSpinner: true);
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      _fetchLiveTracking(showSpinner: false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetchLiveTracking({bool showSpinner = false}) async {
+    if (widget.vehicle.id == null) return;
+    if (showSpinner && mounted) setState(() => _isLoading = true);
+
+    try {
+      final bundle = await ApiService.getTrackingBundle(widget.vehicle.id!);
+      if (!mounted || bundle == null) return;
+
+      final history = (bundle['history'] as List<Map<String, dynamic>>?) ?? [];
+      final telemetry =
+          (bundle['telemetry'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+
+      final List<LatLng> fetchedPoints = history.map((p) {
+        final lat = (p['lat'] as num).toDouble();
+        final lng = (p['lng'] as num).toDouble();
+        return LatLng(lat, lng);
+      }).toList();
+
+      setState(() {
+        _telemetry = telemetry;
+        if (fetchedPoints.isNotEmpty) {
+          _route = fetchedPoints;
+          final last = history.last;
+          if (last['address'] != null &&
+              last['address'].toString().isNotEmpty) {
+            _currentAddress = last['address'].toString();
+          }
+        }
+      });
+
+      if (_route.isNotEmpty && (!_hasCenteredOnce || showSpinner)) {
+        _hasCenteredOnce = true;
+        _mapController.move(_route.last, 15.5);
+      }
+    } catch (e) {
+      debugPrint('Error fetching tracking data: $e');
+    } finally {
+      if (showSpinner && mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _sendAction(Future<bool> Function(int id) fn, String msg) async {
+    final id = widget.vehicle.id;
+    if (id == null) return;
+    final ok = await fn(id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? msg : 'Gagal mengirim perintah ke server'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    _fetchLiveTracking(showSpinner: false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LatLng latestPoint = _route.isNotEmpty ? _route.last : jogjaDefault;
+
+    final double speedKmh = (_telemetry['speedKmh'] as num?)?.toDouble() ?? 0.0;
+    final double tripDistKm =
+        ((_telemetry['tripDistanceM'] as num?)?.toDouble() ?? 0.0) / 1000.0;
+    final double odoKm = (_telemetry['odometerKm'] as num?)?.toDouble() ?? 0.0;
+    final double oilKm = (_telemetry['oilKm'] as num?)?.toDouble() ?? 0.0;
+    final double oilLimitKm =
+        (_telemetry['oilLimitKm'] as num?)?.toDouble() ?? 2000.0;
+    final int sats = (_telemetry['satellites'] as num?)?.toInt() ?? 0;
+    final bool oilAlert = _telemetry['oilAlert'] == true || oilKm >= oilLimitKm;
+    final bool buzzerOn = _telemetry['buzzerOn'] == true;
+    final double oilProgress = (oilKm / oilLimitKm).clamp(0.0, 1.0);
+    final double remainKm = oilLimitKm - oilKm;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        title: Text(
+          'JEJAKKU (DEMO) • ${widget.vehicle.name}',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        actions: [
+          IconButton(
+            icon: _isLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                    ),
+                  )
+                : const Icon(Icons.my_location_rounded),
+            tooltip: 'Pusatkan ke Posisi GPS',
+            onPressed: _isLoading
+                ? null
+                : () => _fetchLiveTracking(showSpinner: true),
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: latestPoint,
+              initialZoom: 15.0,
+            ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.example.jejakku_demo',
+              ),
+              if (_route.length > 1)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: _route,
+                      strokeWidth: 5,
+                      color: AppColors.primary,
+                    ),
+                  ],
+                ),
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: latestPoint,
+                    width: 150,
+                    height: 90,
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.18),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            '${speedKmh.toStringAsFixed(1)} km/jam',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: buzzerOn
+                                ? AppColors.danger
+                                : AppColors.primary,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2.5),
+                          ),
+                          child: Icon(
+                            widget.vehicle.isMotor
+                                ? Icons.two_wheeler_rounded
+                                : Icons.directions_car_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              RichAttributionWidget(
+                attributions: [
+                  TextSourceAttribution('OpenStreetMap contributors'),
+                ],
+              ),
+            ],
+          ),
+
+          // PANEL TELEMETRI + ODOMETER 2000 KM + KONTROL BUZZER
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 14,
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: buzzerOn ? AppColors.danger : Colors.transparent,
+                  width: 2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (oilAlert || buzzerOn)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFDECEC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.danger),
+                      ),
+                      child: Text(
+                        buzzerOn
+                            ? 'BUZZER AKTIF! Sudah 2.000 km — Waktunya ganti oli!'
+                            : 'Pengingat: Sudah mencapai 2.000 km (Ganti Oli)',
+                        style: const TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+
+                  // Baris Kecepatan, Trip, Total Odometer, Satelit
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _metricBox(
+                          'Kecepatan',
+                          '${speedKmh.toStringAsFixed(1)} km/j',
+                          AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _metricBox(
+                          'Total Odo',
+                          '${odoKm.toStringAsFixed(1)} km',
+                          AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _metricBox(
+                          'Trip / Sat',
+                          '${tripDistKm.toStringAsFixed(2)}km • $sats',
+                          AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  // Progress Servis Oli 2000 km
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Servis Oli: ${oilKm.toStringAsFixed(1)} / ${oilLimitKm.toStringAsFixed(0)} km',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        remainKm > 0
+                            ? 'Sisa ${remainKm.toStringAsFixed(1)} km'
+                            : 'LEWAT ${remainKm.abs().toStringAsFixed(1)} km',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: remainKm <= 0
+                              ? AppColors.danger
+                              : AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: oilProgress,
+                      minHeight: 8,
+                      backgroundColor: AppColors.primaryLight,
+                      color: oilAlert
+                          ? AppColors.danger
+                          : (oilProgress >= 0.8
+                              ? AppColors.warning
+                              : AppColors.primary),
+                    ),
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  // Tombol Utama: Matikan Buzzer & Reset Oli
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.danger,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(Icons.volume_off_rounded, size: 18),
+                          label: const Text(
+                            'Matikan Buzzer',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          onPressed: () => _sendAction(
+                            ApiService.turnOffBuzzer,
+                            'Perintah MATIKAN BUZZER dikirim ke ESP32',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(Icons.build_circle_outlined, size: 18),
+                          label: const Text(
+                            'Reset Oli',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          onPressed: () => _sendAction(
+                            ApiService.resetOilService,
+                            'Servis oli 2.000 km di-reset ke 0 km',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 6),
+
+                  // Tombol Simulasi / Tes
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            side: const BorderSide(color: AppColors.primary),
+                          ),
+                          onPressed: () => _sendAction(
+                            (id) => ApiService.simulateOil2000Km(id, km: 2000),
+                            'Simulasi 2.000 km dikirim ke ESP32',
+                          ),
+                          child: const Text(
+                            'Simulasi 2000km',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            side: const BorderSide(color: AppColors.primary),
+                          ),
+                          onPressed: () => _sendAction(
+                            ApiService.testBuzzer,
+                            'Perintah TES BUZZER dikirim ke ESP32',
+                          ),
+                          child: const Text(
+                            'Tes Buzzer',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            foregroundColor: AppColors.danger,
+                            side: const BorderSide(color: AppColors.danger),
+                          ),
+                          onPressed: () => _sendAction(
+                            ApiService.resetOdometer,
+                            'Total Odometer di-reset ke 0 km',
+                          ),
+                          child: const Text(
+                            'Reset Odo',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 6),
+                  Text(
+                    _currentAddress,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metricBox(String label, String value, Color valColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              color: AppColors.textMuted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: valColor,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
