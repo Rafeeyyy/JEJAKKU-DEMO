@@ -2,15 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../models/vehicle_model.dart';
+import '../../../services/api_service.dart';
 
 class HomeQuickMenu extends StatelessWidget {
   final VehicleModel? vehicle;
   final VoidCallback onTrack;
+  final VoidCallback? onRefresh;
 
   const HomeQuickMenu({
     super.key,
     required this.vehicle,
     required this.onTrack,
+    this.onRefresh,
   });
 
   void _showFeatureDialog(
@@ -116,142 +119,258 @@ class HomeQuickMenu extends StatelessWidget {
     );
   }
 
-  void _showEngineControl(BuildContext context) {
+  void _showBuzzerControl(BuildContext context) {
+    final v = vehicle;
+    final bool isOnline = v?.isGpsOnline ?? false;
+    final bool buzzerOn = v?.buzzerOn ?? false;
+    final bool oilAlert = v?.oilAlert ?? false;
+    final double oilKm = v?.oilKm ?? 0.0;
+    final double oilLimit = v?.oilLimitKm ?? 2000.0;
+
     _showFeatureDialog(
       context,
-      title: 'Kontrol Starter Mesin',
-      subtitle: 'Modul IoT relay pemutus arus kontak',
-      icon: Icons.key_rounded,
+      title: 'Kontrol Buzzer Servis',
+      subtitle: 'Alarm pengingat ganti oli ESP32 (GPIO 22)',
+      icon: Icons.notifications_active_rounded,
       color: const Color(0xFFE76F51),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildInfoRow(
-            'Mode Sistem',
-            'SIMULASI IOT',
+            'Status Koneksi ESP32',
+            v?.statusLabel ?? 'Offline',
             isBadge: true,
-            badgeColor: AppColors.primary,
+            badgeColor: v?.isGpsFix == true
+                ? AppColors.success
+                : (isOnline ? AppColors.warning : AppColors.danger),
           ),
           const SizedBox(height: 10),
-          _buildInfoRow('Kendaraan Terpilih', vehicle?.name ?? 'Belum dipilih'),
+          _buildInfoRow('Kendaraan', v?.name ?? 'Belum dipilih'),
           const SizedBox(height: 10),
-          _buildInfoRow('Status Relay', 'Normal Terhubung (Starter Aktif)'),
+          _buildInfoRow(
+            'Status Buzzer',
+            buzzerOn ? 'SEDANG BERBUNYI' : 'MATI (STANDBY)',
+            isBadge: true,
+            badgeColor: buzzerOn ? AppColors.danger : AppColors.success,
+          ),
+          const SizedBox(height: 10),
+          _buildInfoRow(
+            'Jarak Tempuh Oli',
+            '${oilKm.toStringAsFixed(1)} / ${oilLimit.toStringAsFixed(0)} km',
+          ),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF3CD),
+              color: oilAlert
+                  ? const Color(0xFFFDECEC)
+                  : const Color(0xFFFFF8E7),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 Icon(
-                  Icons.info_outline_rounded,
-                  color: Colors.orange,
+                  oilAlert
+                      ? Icons.warning_amber_rounded
+                      : Icons.info_outline_rounded,
+                  color: oilAlert ? AppColors.danger : Colors.orange,
                   size: 22,
                 ),
-                SizedBox(width: 10),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Fitur ini merupakan antarmuka untuk modul hardware IoT Relay. Dalam versi aplikasi ini, kendali berjalan dalam mode simulasi keamanan.',
-                    style: TextStyle(fontSize: 12, color: Colors.black87),
+                    oilAlert
+                        ? 'Batas ganti oli 2.000 km telah tercapai! Tekan Matikan Buzzer untuk membisukan alarm, lalu Reset Oli & Odo setelah ganti oli.'
+                        : 'Buzzer pada ESP32 akan otomatis berbunyi ketika odometer oli mencapai ${oilLimit.toStringAsFixed(0)} km.',
+                    style: const TextStyle(fontSize: 12, color: Colors.black87),
                   ),
                 ),
               ],
             ),
           ),
+          if (v?.id != null) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () async {
+                  final ok = await ApiService.turnOffBuzzer(v!.id!);
+                  onRefresh?.call();
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'Perintah matikan buzzer terkirim ke ESP32.'
+                              : 'Gagal mengirim perintah matikan buzzer.',
+                        ),
+                        backgroundColor:
+                            ok ? AppColors.primary : AppColors.danger,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.volume_off_rounded, size: 18),
+                label: const Text(
+                  'Matikan Buzzer',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE76F51),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
   void _showServiceReminder(BuildContext context) {
+    final v = vehicle;
+    final double odoKm = v?.odometerKm ?? 0.0;
+    final double oilKm = v?.oilKm ?? 0.0;
+    final double oilLimit = v?.oilLimitKm ?? 2000.0;
+    final double remainingKm = v?.oilRemainingKm ?? 2000.0;
+    final bool oilAlert = v?.oilAlert ?? false;
+    final bool nearService = (v?.oilProgress ?? 0.0) >= 0.8;
+
+    final String statusText = oilAlert
+        ? 'WAKTUNYA GANTI OLI'
+        : (nearService ? 'MENDEKATI SERVIS' : 'AMAN');
+    final Color statusColor = oilAlert
+        ? AppColors.danger
+        : (nearService ? Colors.orange : AppColors.success);
+
     _showFeatureDialog(
       context,
-      title: 'Jadwal Perawatan',
-      subtitle: 'Catatan servis berkala & ganti oli',
+      title: 'Servis & Pengingat Oli',
+      subtitle: 'Data odometer riil dari ESP32 (interval ${oilLimit.toStringAsFixed(0)} km)',
       icon: Icons.build_circle_rounded,
       color: const Color(0xFFF4A261),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildInfoRow(
-            'Status Servis',
-            'CATATAN MANUAL',
+            'Status Oli',
+            statusText,
             isBadge: true,
-            badgeColor: Colors.orange,
+            badgeColor: statusColor,
           ),
           const SizedBox(height: 10),
-          _buildInfoRow('Armada', vehicle?.name ?? 'Semua armada'),
+          _buildInfoRow('Armada', v?.name ?? '-'),
           const SizedBox(height: 10),
-          _buildInfoRow('Rekomendasi', 'Ganti Oli & Filter Udara setiap 2.000 KM'),
+          _buildInfoRow('Total Odometer', '${odoKm.toStringAsFixed(1)} km'),
+          const SizedBox(height: 10),
+          _buildInfoRow(
+            'Jarak Tempuh Oli',
+            '${oilKm.toStringAsFixed(1)} / ${oilLimit.toStringAsFixed(0)} km',
+          ),
+          const SizedBox(height: 10),
+          _buildInfoRow(
+            'Sisa Jarak Servis',
+            '${remainingKm.toStringAsFixed(1)} km',
+          ),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.primaryLight,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.event_note_rounded, color: AppColors.primary, size: 22),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Pengingat servis dapat dikonfigurasi berdasarkan jarak tempuh aktual dari modul pelacak GPS Anda.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textPrimary),
+          if (v?.id != null)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () async {
+                  final ok = await ApiService.resetOdometer(v!.id!);
+                  onRefresh?.call();
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'Reset Oli & Odo berhasil dikirim ke ESP32 (0.0 km).'
+                              : 'Gagal mengirim perintah Reset Oli & Odo.',
+                        ),
+                        backgroundColor:
+                            ok ? AppColors.primary : AppColors.danger,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                label: const Text(
+                  'Reset Oli & Odo ke 0 km',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
         ],
       ),
     );
   }
 
   void _showTripLog(BuildContext context) {
+    final v = vehicle;
+    final double speedKmh = v?.speedKmh ?? 0.0;
+    final double maxSpeed = v?.maxSpeedKmh ?? 0.0;
+    final double avgSpeed = v?.avgSpeedKmh ?? 0.0;
+    final double tripKm = (v?.tripDistanceM ?? 0.0) / 1000.0;
+    final double odoKm = v?.odometerKm ?? 0.0;
+    final int sats = v?.satellites ?? 0;
+    final double hdop = v?.hdop ?? 0.0;
+
     _showFeatureDialog(
       context,
       title: 'Laporan & Statistik Trip',
-      subtitle: 'Analisis pelacakan posisi GPS riil',
+      subtitle: 'Data telemetri aktual modul ESP32 + NEO-6M',
       icon: Icons.bar_chart_rounded,
       color: const Color(0xFF0077B6),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildInfoRow(
-            'Sumber Data',
-            'GPS REAL-TIME',
+            'Status GPS',
+            v?.statusLabel ?? 'Offline',
             isBadge: true,
-            badgeColor: const Color(0xFF0077B6),
+            badgeColor: v?.isGpsFix == true
+                ? AppColors.success
+                : (v?.isGpsOnline == true
+                    ? AppColors.warning
+                    : AppColors.danger),
           ),
           const SizedBox(height: 10),
-          _buildInfoRow('Armada', vehicle?.name ?? '-'),
+          _buildInfoRow('Kecepatan Saat Ini', '${speedKmh.toStringAsFixed(1)} km/jam'),
+          const SizedBox(height: 10),
+          _buildInfoRow('Kecepatan Maksimum', '${maxSpeed.toStringAsFixed(1)} km/jam'),
+          const SizedBox(height: 10),
+          _buildInfoRow('Kecepatan Rata-rata', '${avgSpeed.toStringAsFixed(1)} km/jam'),
+          const SizedBox(height: 10),
+          _buildInfoRow('Jarak Trip', '${tripKm.toStringAsFixed(2)} km'),
+          const SizedBox(height: 10),
+          _buildInfoRow('Total Odometer', '${odoKm.toStringAsFixed(1)} km'),
+          const SizedBox(height: 10),
+          _buildInfoRow(
+            'Satelit & HDOP',
+            '$sats sat • HDOP ${hdop > 0 ? hdop.toStringAsFixed(1) : '-'}',
+          ),
           const SizedBox(height: 10),
           _buildInfoRow(
             'Lokasi Terakhir',
-            (vehicle?.lastPosition?['address'] as String?) ?? 'Yogyakarta',
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE8F4FC),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.route_rounded, color: Color(0xFF0077B6), size: 22),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Riwayat rute lengkap dicatat otomatis saat kendaraan bergerak. Buka Live Lacak untuk melihat peta jalur.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF0077B6)),
-                  ),
-                ),
-              ],
-            ),
+            (v?.lastPosition?['address'] as String?) ??
+                'Belum ada koordinat GPS',
           ),
         ],
       ),
@@ -271,6 +390,7 @@ class HomeQuickMenu extends StatelessWidget {
           label,
           style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
         ),
+        const SizedBox(width: 12),
         if (isBadge)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -288,12 +408,16 @@ class HomeQuickMenu extends StatelessWidget {
             ),
           )
         else
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
             ),
           ),
       ],
@@ -320,16 +444,16 @@ class HomeQuickMenu extends StatelessWidget {
         'onTap': onTrack,
       },
       {
-        'title': 'Kontak Mesin',
-        'subtitle': 'Starter cutoff',
-        'icon': Icons.key_rounded,
+        'title': 'Kontrol Buzzer',
+        'subtitle': vehicle?.buzzerOn == true ? 'Alarm Aktif!' : 'Alarm oli',
+        'icon': Icons.notifications_active_rounded,
         'color': const Color(0xFFE76F51),
         'bg': const Color(0xFFFDF0ED),
-        'onTap': () => _showEngineControl(context),
+        'onTap': () => _showBuzzerControl(context),
       },
       {
         'title': 'Servis Rutin',
-        'subtitle': 'Ganti oli',
+        'subtitle': 'Oli 2000 km',
         'icon': Icons.build_circle_rounded,
         'color': const Color(0xFFF4A261),
         'bg': const Color(0xFFFEF5EE),
@@ -337,7 +461,7 @@ class HomeQuickMenu extends StatelessWidget {
       },
       {
         'title': 'Laporan Trip',
-        'subtitle': 'Analitik jarak',
+        'subtitle': 'Statistik GPS',
         'icon': Icons.bar_chart_rounded,
         'color': const Color(0xFF0077B6),
         'bg': const Color(0xFFE8F4FC),

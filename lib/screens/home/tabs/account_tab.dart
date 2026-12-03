@@ -259,18 +259,26 @@ class _AccountContentState extends State<AccountContent> {
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                const Row(
+                                Row(
                                   children: [
                                     Icon(
                                       Icons.circle,
                                       size: 8,
-                                      color: Colors.green,
+                                      color: vehicle.isGpsFix
+                                          ? Colors.green
+                                          : (vehicle.isGpsOnline
+                                              ? Colors.orange
+                                              : Colors.red),
                                     ),
-                                    SizedBox(width: 5),
+                                    const SizedBox(width: 5),
                                     Text(
-                                      'GPS Terhubung',
+                                      vehicle.statusLabel,
                                       style: TextStyle(
-                                        color: Colors.green,
+                                        color: vehicle.isGpsFix
+                                            ? Colors.green
+                                            : (vehicle.isGpsOnline
+                                                ? Colors.orange
+                                                : Colors.red),
                                         fontSize: 11,
                                       ),
                                     ),

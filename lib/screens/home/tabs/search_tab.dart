@@ -187,7 +187,8 @@ class _SearchContentState extends State<SearchContent> {
                 statusColor: vehicle.isGpsFix
                     ? Colors.green
                     : (vehicle.isGpsOnline ? Colors.orange : Colors.red),
-                battery: vehicle.batteryLevel,
+                satellites: vehicle.satellites,
+                odometerKm: vehicle.odometerKm,
                 onTap: () => widget.onVehicleTap(vehicle),
               ),
             ),
@@ -294,7 +295,8 @@ class _SearchContentState extends State<SearchContent> {
     required String plate,
     required String status,
     required Color statusColor,
-    int? battery,
+    required int satellites,
+    required double odometerKm,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -345,23 +347,21 @@ class _SearchContentState extends State<SearchContent> {
                         status,
                         style: TextStyle(fontSize: 11, color: statusColor),
                       ),
-                      if (battery != null) ...[
-                        const SizedBox(width: 10),
-                        const Icon(
-                          Icons.battery_charging_full_rounded,
-                          size: 13,
-                          color: Color(0xFF2ECC71),
+                      const SizedBox(width: 10),
+                      Icon(
+                        Icons.satellite_alt_rounded,
+                        size: 12,
+                        color: statusColor,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '$satellites SAT • ${odometerKm.toStringAsFixed(1)} km',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
                         ),
-                        const SizedBox(width: 2),
-                        Text(
-                          '$battery%',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                      ),
                     ],
                   ),
                 ],

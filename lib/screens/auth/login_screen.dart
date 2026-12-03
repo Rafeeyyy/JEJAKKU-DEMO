@@ -177,7 +177,7 @@ class _LoginPageState extends State<LoginPage> {
                         controller: urlController,
                         decoration: InputDecoration(
                           labelText: 'Base URL Backend',
-                          hintText: 'http://localhost:3000',
+                          hintText: 'https://jejakku-demo.vercel.app',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
@@ -193,6 +193,15 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ),
                       const SizedBox(height: 6),
+                      _buildPresetTile(
+                        title: '☁️ Cloud Vercel (Rekomendasi)',
+                        subtitle: 'https://jejakku-demo.vercel.app (Online 24/7)',
+                        url: 'https://jejakku-demo.vercel.app',
+                        onSelect: (val) {
+                          setDialogState(() => urlController.text = val);
+                        },
+                      ),
+                      const SizedBox(height: 4),
                       _buildPresetTile(
                         title: '🔌 HP Fisik via USB (adb reverse)',
                         subtitle: 'http://localhost:3000 (Pastikan adb reverse aktif)',

@@ -9,13 +9,30 @@ class HomeContent extends StatelessWidget {
   final VehicleModel? vehicle;
   final VoidCallback onTrack;
   final VoidCallback onAddVehicle;
+  final VoidCallback? onRefresh;
 
   const HomeContent({
     super.key,
     required this.vehicle,
     required this.onTrack,
     required this.onAddVehicle,
+    this.onRefresh,
   });
+
+  String _formatLastTime(VehicleModel v) {
+    final raw = v.lastTelemetryAt ??
+        (v.lastPosition?['timestamp'] as String?) ??
+        (v.lastPosition?['updated_at'] as String?);
+    if (raw != null && raw.isNotEmpty) {
+      final dt = DateTime.tryParse(raw)?.toLocal();
+      if (dt != null) {
+        final hh = dt.hour.toString().padLeft(2, '0');
+        final mm = dt.minute.toString().padLeft(2, '0');
+        return '$hh:$mm WIB';
+      }
+    }
+    return v.statusLabel;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -307,7 +324,11 @@ class HomeContent extends StatelessWidget {
           const SizedBox(height: 22),
 
           // Menu fitur dan kontrol armada
-          HomeQuickMenu(vehicle: currentVehicle, onTrack: onTrack),
+          HomeQuickMenu(
+            vehicle: currentVehicle,
+            onTrack: onTrack,
+            onRefresh: onRefresh,
+          ),
 
           const SizedBox(height: 24),
 
@@ -459,34 +480,51 @@ class HomeContent extends StatelessWidget {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.sensors_rounded,
-                                color: Color(0xFF2ECC71),
+                                color: currentVehicle.isGpsFix
+                                    ? AppColors.success
+                                    : (currentVehicle.isGpsOnline
+                                        ? AppColors.warning
+                                        : AppColors.danger),
                                 size: 28,
                               ),
-                              // Indikator baterai GPS
+                              // Indikator jumlah satelit riil ESP32
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 7,
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFE8F8F0),
+                                  color: (currentVehicle.isGpsFix
+                                          ? AppColors.success
+                                          : (currentVehicle.isGpsOnline
+                                              ? AppColors.warning
+                                              : AppColors.danger))
+                                      .withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
-                                      Icons.battery_charging_full_rounded,
-                                      size: 13,
-                                      color: Color(0xFF2ECC71),
+                                    Icon(
+                                      Icons.satellite_alt_rounded,
+                                      size: 12,
+                                      color: currentVehicle.isGpsFix
+                                          ? AppColors.success
+                                          : (currentVehicle.isGpsOnline
+                                              ? AppColors.warning
+                                              : AppColors.danger),
                                     ),
                                     const SizedBox(width: 3),
                                     Text(
-                                      '${currentVehicle.batteryLevel}%',
-                                      style: const TextStyle(
-                                        color: Color(0xFF2ECC71),
+                                      '${currentVehicle.satellites} SAT',
+                                      style: TextStyle(
+                                        color: currentVehicle.isGpsFix
+                                            ? AppColors.success
+                                            : (currentVehicle.isGpsOnline
+                                                ? AppColors.warning
+                                                : AppColors.danger),
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
                                       ),
@@ -579,9 +617,9 @@ class HomeContent extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Text(
+                              const Text(
                                 'Lokasi Terakhir',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
@@ -589,10 +627,18 @@ class HomeContent extends StatelessWidget {
                                   color: AppColors.textPrimary,
                                 ),
                               ),
-                              SizedBox(width: 6),
+                              const SizedBox(width: 6),
                               Icon(
-                                Icons.check_circle_rounded,
-                                color: AppColors.success,
+                                currentVehicle.isGpsFix
+                                    ? Icons.check_circle_rounded
+                                    : (currentVehicle.isGpsOnline
+                                        ? Icons.schedule_rounded
+                                        : Icons.wifi_off_rounded),
+                                color: currentVehicle.isGpsFix
+                                    ? AppColors.success
+                                    : (currentVehicle.isGpsOnline
+                                        ? AppColors.warning
+                                        : AppColors.danger),
                                 size: 14,
                               ),
                             ],
@@ -600,7 +646,7 @@ class HomeContent extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             (currentVehicle.lastPosition?['address'] as String?) ??
-                                'Jl. Malioboro, Yogyakarta',
+                                'Belum ada koordinat GPS',
                             style: const TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 13,
@@ -682,12 +728,21 @@ class HomeContent extends StatelessWidget {
                       width: 50,
                       height: 50,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFF3DC),
+                        color: (currentVehicle.oilAlert
+                                ? AppColors.danger
+                                : (currentVehicle.oilProgress >= 0.8
+                                    ? Colors.orange
+                                    : AppColors.success))
+                            .withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.build_rounded,
-                        color: Colors.orange,
+                        color: currentVehicle.oilAlert
+                            ? AppColors.danger
+                            : (currentVehicle.oilProgress >= 0.8
+                                ? Colors.orange
+                                : AppColors.success),
                         size: 26,
                       ),
                     ),
@@ -700,12 +755,15 @@ class HomeContent extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              const Text(
-                                'Jadwal Servis Berkala',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
-                                  color: AppColors.textPrimary,
+                              const Flexible(
+                                child: Text(
+                                  'Jadwal Servis Oli',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                    color: AppColors.textPrimary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -715,13 +773,26 @@ class HomeContent extends StatelessWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFFFF3DC),
+                                  color: (currentVehicle.oilAlert
+                                          ? AppColors.danger
+                                          : (currentVehicle.oilProgress >= 0.8
+                                              ? Colors.orange
+                                              : AppColors.success))
+                                      .withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
-                                child: const Text(
-                                  'Perlu Dicek',
+                                child: Text(
+                                  currentVehicle.oilAlert
+                                      ? 'Ganti Oli!'
+                                      : (currentVehicle.oilProgress >= 0.8
+                                          ? 'Segera Servis'
+                                          : 'Aman'),
                                   style: TextStyle(
-                                    color: Colors.orange,
+                                    color: currentVehicle.oilAlert
+                                        ? AppColors.danger
+                                        : (currentVehicle.oilProgress >= 0.8
+                                            ? Colors.orange
+                                            : AppColors.success),
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -731,10 +802,10 @@ class HomeContent extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Rekomendasi ganti oli rutin untuk ${currentVehicle.name}',
+                            'Oli: ${currentVehicle.oilKm.toStringAsFixed(1)} / ${currentVehicle.oilLimitKm.toStringAsFixed(0)} km • Sisa ${currentVehicle.oilRemainingKm.toStringAsFixed(1)} km',
                             style: const TextStyle(
                               color: AppColors.textSecondary,
-                              fontSize: 13,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -802,9 +873,7 @@ class HomeContent extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                currentVehicle.lastPosition?['updated_at'] != null
-                                    ? currentVehicle.lastPosition!['updated_at'].toString().split('T').last.substring(0, 5)
-                                    : 'Aktif',
+                                _formatLastTime(currentVehicle),
                                 style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                               ),
                               const SizedBox(width: 4),
@@ -924,365 +993,358 @@ class HomeContent extends StatelessWidget {
   }
 
   void _showServiceScheduleSheet(BuildContext context, VehicleModel vehicle) {
-    int selectedInterval = 2500;
-    int currentOdo = 4250;
-    int nextServiceOdo = 5000;
-    bool isServiced = false;
+    final double currentOdo = vehicle.odometerKm;
+    final double oilKm = vehicle.oilKm;
+    final double oilLimit = vehicle.oilLimitKm;
+    final double remainingKm = vehicle.oilRemainingKm;
+    final double progress = vehicle.oilProgress;
+    final bool oilAlert = vehicle.oilAlert;
+    final bool nearService = progress >= 0.8;
+    final Color statusColor = oilAlert
+        ? AppColors.danger
+        : (nearService ? Colors.orange : AppColors.success);
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final int remainingKm = isServiced
-                ? selectedInterval
-                : (nextServiceOdo - currentOdo).clamp(0, 99999);
-            final double progress = isServiced
-                ? 0.05
-                : (1.0 - (remainingKm / selectedInterval)).clamp(0.0, 1.0);
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.88,
+          ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
 
-            return Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.88,
-              ),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // Header
+              Row(
                 children: [
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.build_circle_rounded,
+                      color: statusColor,
+                      size: 28,
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Jadwal Servis Oli (ESP32)',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          '${vehicle.name} • ${vehicle.plate}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: AppColors.textMuted),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
 
-                  // Header
-                  Row(
+              const SizedBox(height: 16),
+              const Divider(height: 1),
+              const SizedBox(height: 16),
+
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Kartu Odometer & Progress Oli Riil
                       Container(
-                        width: 48,
-                        height: 48,
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFFF3DC),
-                          borderRadius: BorderRadius.circular(14),
+                          gradient: LinearGradient(
+                            colors: [
+                              statusColor.withValues(alpha: 0.12),
+                              Colors.white,
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: statusColor.withValues(alpha: 0.28),
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.build_circle_rounded,
-                          color: Colors.orange,
-                          size: 28,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Jadwal Servis Berkala',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              '${vehicle.name} • ${vehicle.plate}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, color: AppColors.textMuted),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 16),
-                  const Divider(height: 1),
-                  const SizedBox(height: 16),
-
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Kartu Odometer & Progress
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  isServiced
-                                      ? const Color(0xFF2ECC71).withValues(alpha: 0.12)
-                                      : const Color(0xFFFFF8E7),
-                                  Colors.white,
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isServiced
-                                    ? AppColors.success.withValues(alpha: 0.3)
-                                    : Colors.orange.withValues(alpha: 0.25),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text(
-                                          'Odometer Terkini',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.textSecondary,
-                                          ),
-                                        ),
-                                        Text(
-                                          '$currentOdo KM',
-                                          style: const TextStyle(
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.w900,
-                                            color: AppColors.textPrimary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isServiced
-                                            ? AppColors.success
-                                            : Colors.orange,
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        isServiced
-                                            ? 'Servis Tercatat'
-                                            : 'Sisa $remainingKm KM',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 14),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: LinearProgressIndicator(
-                                    value: progress,
-                                    minHeight: 8,
-                                    backgroundColor: Colors.grey.shade200,
-                                    color: isServiced
-                                        ? AppColors.success
-                                        : Colors.orange,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Target Servis: $nextServiceOdo KM',
-                                      style: const TextStyle(
+                                    const Text(
+                                      'Total Odometer ESP32',
+                                      style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.textSecondary,
                                       ),
                                     ),
                                     Text(
-                                      isServiced
-                                          ? 'Kondisi Prima'
-                                          : '${(progress * 100).toInt()}% Interval',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: isServiced
-                                            ? AppColors.success
-                                            : Colors.orange.shade800,
+                                      '${currentOdo.toStringAsFixed(1)} KM',
+                                      style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.textPrimary,
                                       ),
                                     ),
                                   ],
                                 ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusColor,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    oilAlert
+                                        ? 'Waktunya Ganti Oli!'
+                                        : 'Sisa ${remainingKm.toStringAsFixed(1)} KM',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
-                          ),
-
-                          const SizedBox(height: 20),
-
-                          // Interval Setting Chips
-                          const Text(
-                            'Interval Pengingat Rutin:',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [2000, 2500, 3000, 5000].map((km) {
-                              final isSelected = selectedInterval == km;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text('$km KM'),
-                                  selected: isSelected,
-                                  selectedColor: AppColors.primary,
-                                  labelStyle: TextStyle(
-                                    color: isSelected ? Colors.white : AppColors.textPrimary,
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                    fontSize: 12,
-                                  ),
-                                  onSelected: (val) {
-                                    if (val) {
-                                      setSheetState(() {
-                                        selectedInterval = km;
-                                        nextServiceOdo = currentOdo + km;
-                                      });
-                                    }
-                                  },
-                                ),
-                              );
-                            }).toList(),
-                          ),
-
-                          const SizedBox(height: 20),
-
-                          // Komponen Servis Berkala
-                          const Text(
-                            'Daftar Pengecekan Komponen:',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-
-                          _buildServiceItem(
-                            icon: Icons.oil_barrel_rounded,
-                            title: 'Ganti Oli Mesin & Filter',
-                            recommendation: 'SAE 10W-40 JASO MA2/MB',
-                            status: isServiced ? 'Baru Diganti' : 'Segera Servis',
-                            statusColor: isServiced ? AppColors.success : Colors.orange,
-                          ),
-                          const SizedBox(height: 8),
-                          _buildServiceItem(
-                            icon: Icons.settings_suggest_rounded,
-                            title: 'Sistem CVT / Rantai Penggerak',
-                            recommendation: 'Pembersihan debu & pelumasan berkala',
-                            status: 'Kondisi Baik',
-                            statusColor: AppColors.success,
-                          ),
-                          const SizedBox(height: 8),
-                          _buildServiceItem(
-                            icon: Icons.do_not_disturb_on_total_silence_rounded,
-                            title: 'Kampas & Minyak Rem',
-                            recommendation: 'Ketebalan kampas depan/belakang aman',
-                            status: 'Aman (75%)',
-                            statusColor: AppColors.success,
-                          ),
-                          const SizedBox(height: 8),
-                          _buildServiceItem(
-                            icon: Icons.battery_charging_full_rounded,
-                            title: 'Tegangan Aki & Modul IoT GPS',
-                            recommendation: 'Tegangan 12.6V, sinyal pelacak stabil',
-                            status: 'Optimal',
-                            statusColor: AppColors.primary,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 14),
-
-                  // Action Buttons
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: const Text('Tutup'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            setSheetState(() {
-                              isServiced = true;
-                              nextServiceOdo = currentOdo + selectedInterval;
-                            });
-                            Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Servis ${vehicle.name} berhasil dicatat! Pengingat direset ke target berikutnya ($nextServiceOdo KM).',
-                                ),
-                                backgroundColor: AppColors.primary,
-                                behavior: SnackBarBehavior.floating,
+                            const SizedBox(height: 14),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: progress,
+                                minHeight: 8,
+                                backgroundColor: Colors.grey.shade200,
+                                color: statusColor,
                               ),
-                            );
-                          },
-                          icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                          label: Text(
-                            isServiced ? 'Servis Selesai' : 'Catat Servis Selesai',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
                             ),
-                          ),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Jarak Oli: ${oilKm.toStringAsFixed(1)} / ${oilLimit.toStringAsFixed(0)} KM',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                Text(
+                                  '${(progress * 100).toStringAsFixed(0)}% Batas',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: statusColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
+                      ),
+
+                      const SizedBox(height: 20),
+
+                      const Text(
+                        'Status Sistem Pengingat Oli:',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
+                      _buildServiceItem(
+                        icon: Icons.oil_barrel_rounded,
+                        title: 'Odometer Ganti Oli',
+                        recommendation:
+                            'Interval otomatis setiap ${oilLimit.toStringAsFixed(0)} km (tersimpan di memori NVS ESP32)',
+                        status: oilAlert
+                            ? 'Ganti Oli!'
+                            : (nearService ? 'Mendekati' : 'Aman'),
+                        statusColor: statusColor,
+                      ),
+                      const SizedBox(height: 8),
+                      _buildServiceItem(
+                        icon: Icons.notifications_active_rounded,
+                        title: 'Alarm Buzzer ESP32 (GPIO 22)',
+                        recommendation: vehicle.buzzerOn
+                            ? 'Buzzer sedang berbunyi! Matikan setelah dibaca atau reset setelah ganti oli.'
+                            : 'Otomatis berbunyi saat jarak oli mencapai ${oilLimit.toStringAsFixed(0)} km.',
+                        status: vehicle.buzzerOn ? 'Berbunyi' : 'Standby',
+                        statusColor:
+                            vehicle.buzzerOn ? AppColors.danger : AppColors.success,
+                      ),
+                      const SizedBox(height: 8),
+                      _buildServiceItem(
+                        icon: Icons.sensors_rounded,
+                        title: 'Koneksi Modul ESP32 + NEO-6M',
+                        recommendation: vehicle.isGpsOnline
+                            ? '${vehicle.satellites} satelit terkoneksi • Kecepatan ${vehicle.speedKmh.toStringAsFixed(1)} km/j'
+                            : 'Perangkat ESP32 sedang offline (menunggu koneksi Wi-Fi)',
+                        status: vehicle.statusLabel,
+                        statusColor: vehicle.isGpsFix
+                            ? AppColors.success
+                            : (vehicle.isGpsOnline
+                                ? AppColors.warning
+                                : AppColors.danger),
                       ),
                     ],
                   ),
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              if (vehicle.buzzerOn && vehicle.id != null) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final ok = await ApiService.turnOffBuzzer(vehicle.id!);
+                      onRefresh?.call();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ok
+                                  ? 'Perintah matikan buzzer terkirim ke ESP32.'
+                                  : 'Gagal mematikan buzzer.',
+                            ),
+                            backgroundColor:
+                                ok ? AppColors.primary : AppColors.danger,
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.volume_off_rounded, size: 18),
+                    label: const Text(
+                      'Matikan Buzzer Sekarang',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.danger,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+
+              // Action Buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text('Tutup'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      onPressed: vehicle.id == null
+                          ? null
+                          : () async {
+                              final ok = await ApiService.resetOdometer(vehicle.id!);
+                              onRefresh?.call();
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      ok
+                                          ? 'Reset Oli & Odo berhasil dikirim ke ESP32 (0.0 km)!'
+                                          : 'Gagal mengirim perintah Reset Oli & Odo.',
+                                    ),
+                                    backgroundColor:
+                                        ok ? AppColors.primary : AppColors.danger,
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              }
+                            },
+                      icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                      label: const Text(
+                        'Reset Oli & Odo',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-            );
-          },
+            ],
+          ),
         );
       },
     );
@@ -1358,12 +1420,17 @@ class HomeContent extends StatelessWidget {
   }
 
   void _showGpsBatterySheet(BuildContext context, VehicleModel vehicle) {
+    final Color statusColor = vehicle.isGpsFix
+        ? AppColors.success
+        : (vehicle.isGpsOnline ? AppColors.warning : AppColors.danger);
+    final double satProgress = (vehicle.satellites / 12.0).clamp(0.0, 1.0);
+    final double tripKm = vehicle.tripDistanceM / 1000.0;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final battery = vehicle.batteryLevel;
         return Container(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.of(context).size.height * 0.85,
@@ -1396,12 +1463,12 @@ class HomeContent extends StatelessWidget {
                     width: 48,
                     height: 48,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE8F8F0),
+                      color: statusColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(
-                      Icons.battery_charging_full_rounded,
-                      color: Color(0xFF2ECC71),
+                    child: Icon(
+                      Icons.sensors_rounded,
+                      color: statusColor,
                       size: 28,
                     ),
                   ),
@@ -1411,7 +1478,7 @@ class HomeContent extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Status Daya & Modul GPS',
+                          'Status Modul ESP32 & GPS',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -1419,7 +1486,7 @@ class HomeContent extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${vehicle.name} • Perangkat IoT Online',
+                          '${vehicle.name} • ${vehicle.statusLabel}',
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.textSecondary,
@@ -1444,14 +1511,13 @@ class HomeContent extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Battery Card
+                      // Real ESP32 + GPS Status Summary Card
                       Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
+                          gradient: LinearGradient(
                             colors: [
-                              Color(0xFFE8F8F0),
-                              Color(0xFFF7FCF9),
+                              statusColor.withValues(alpha: 0.14),
                               Colors.white,
                             ],
                             begin: Alignment.topLeft,
@@ -1459,7 +1525,7 @@ class HomeContent extends StatelessWidget {
                           ),
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
-                            color: const Color(0xFF2ECC71).withValues(alpha: 0.3),
+                            color: statusColor.withValues(alpha: 0.3),
                           ),
                         ),
                         child: Column(
@@ -1470,16 +1536,16 @@ class HomeContent extends StatelessWidget {
                               children: [
                                 Row(
                                   children: [
-                                    const Icon(
-                                      Icons.bolt_rounded,
-                                      color: Color(0xFF2ECC71),
-                                      size: 28,
+                                    Icon(
+                                      Icons.satellite_alt_rounded,
+                                      color: statusColor,
+                                      size: 26,
                                     ),
-                                    const SizedBox(width: 6),
+                                    const SizedBox(width: 8),
                                     Text(
-                                      '$battery%',
+                                      '${vehicle.satellites} Satelit',
                                       style: const TextStyle(
-                                        fontSize: 28,
+                                        fontSize: 24,
                                         fontWeight: FontWeight.w900,
                                         color: AppColors.textPrimary,
                                       ),
@@ -1492,12 +1558,12 @@ class HomeContent extends StatelessWidget {
                                     vertical: 5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF2ECC71),
+                                    color: statusColor,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: const Text(
-                                    'Daya Optimal',
-                                    style: TextStyle(
+                                  child: Text(
+                                    vehicle.statusLabel,
+                                    style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
@@ -1510,30 +1576,30 @@ class HomeContent extends StatelessWidget {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: LinearProgressIndicator(
-                                value: battery / 100.0,
+                                value: satProgress,
                                 minHeight: 9,
                                 backgroundColor: Colors.grey.shade200,
-                                color: const Color(0xFF2ECC71),
+                                color: statusColor,
                               ),
                             ),
                             const SizedBox(height: 12),
-                            const Row(
+                            Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  'Catu Daya: Aki Kendaraan (12.6V)',
-                                  style: TextStyle(
+                                  'HDOP: ${vehicle.hdop > 0 ? vehicle.hdop.toStringAsFixed(2) : '-'}',
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
                                 Text(
-                                  'Standby ~72 Jam',
+                                  'Kecepatan: ${vehicle.speedKmh.toStringAsFixed(1)} km/jam',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(0xFF27AE60),
+                                    color: statusColor,
                                   ),
                                 ),
                               ],
@@ -1545,7 +1611,7 @@ class HomeContent extends StatelessWidget {
                       const SizedBox(height: 20),
 
                       const Text(
-                        'Telemetri & Kondisi Perangkat:',
+                        'Telemetri Riil dari ESP32:',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -1555,43 +1621,51 @@ class HomeContent extends StatelessWidget {
                       const SizedBox(height: 10),
 
                       _buildServiceItem(
-                        icon: Icons.satellite_alt_rounded,
-                        title: 'Sinyal Satelit GPS',
-                        recommendation: '12 Satelit GNSS aktif terkoneksi',
-                        status: 'Akurasi ±2.5m',
-                        statusColor: const Color(0xFF2ECC71),
+                        icon: Icons.speed_rounded,
+                        title: 'Kecepatan & Pergerakan',
+                        recommendation:
+                            'Maks: ${vehicle.maxSpeedKmh.toStringAsFixed(1)} km/j • Rata-rata: ${vehicle.avgSpeedKmh.toStringAsFixed(1)} km/j',
+                        status: vehicle.moving ? 'Bergerak' : 'Diam',
+                        statusColor: vehicle.moving
+                            ? AppColors.success
+                            : AppColors.textSecondary,
                       ),
                       const SizedBox(height: 8),
                       _buildServiceItem(
-                        icon: Icons.wifi_tethering_rounded,
-                        title: 'Jaringan Seluler GSM/IoT',
-                        recommendation: '4G LTE Sinyal Kuat (-66 dBm)',
-                        status: 'Online',
+                        icon: Icons.route_rounded,
+                        title: 'Odometer & Jarak Trip',
+                        recommendation:
+                            'Total: ${vehicle.odometerKm.toStringAsFixed(1)} km • Trip: ${tripKm.toStringAsFixed(2)} km',
+                        status: '${vehicle.odometerKm.toStringAsFixed(0)} km',
                         statusColor: AppColors.primary,
                       ),
                       const SizedBox(height: 8),
                       _buildServiceItem(
-                        icon: Icons.power_rounded,
-                        title: 'Sumber Pengisian Daya',
-                        recommendation: 'Pengisian otomatis saat mesin kontak menyala',
-                        status: 'Tersambung',
-                        statusColor: const Color(0xFF2ECC71),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildServiceItem(
-                        icon: Icons.thermostat_rounded,
-                        title: 'Suhu Operasional Modul',
-                        recommendation: 'Suhu internal tracker 32°C',
-                        status: 'Normal',
+                        icon: Icons.terrain_rounded,
+                        title: 'Elevasi (Altitude GPS)',
+                        recommendation: 'Tinggi dari permukaan laut (NEO-6M)',
+                        status: '${vehicle.altitudeM.toStringAsFixed(1)} m',
                         statusColor: AppColors.primary,
                       ),
                       const SizedBox(height: 8),
                       _buildServiceItem(
-                        icon: Icons.shield_outlined,
-                        title: 'Mode Anti-Tear / Tamper Alert',
-                        recommendation: 'Deteksi jika kabel aki dilepas paksa',
-                        status: 'Siaga Aktif',
-                        statusColor: const Color(0xFF2ECC71),
+                        icon: Icons.notifications_active_rounded,
+                        title: 'Buzzer Alarm Oli (GPIO 22)',
+                        recommendation:
+                            'Oli: ${vehicle.oilKm.toStringAsFixed(1)} / ${vehicle.oilLimitKm.toStringAsFixed(0)} km',
+                        status: vehicle.buzzerOn ? 'Berbunyi' : 'Standby',
+                        statusColor: vehicle.buzzerOn
+                            ? AppColors.danger
+                            : AppColors.success,
+                      ),
+                      const SizedBox(height: 8),
+                      _buildServiceItem(
+                        icon: Icons.cloud_done_rounded,
+                        title: 'Server Backend',
+                        recommendation: ApiService.baseUrl,
+                        status:
+                            ApiService.useLocalDatabase ? 'Lokal' : 'Cloud',
+                        statusColor: AppColors.primary,
                       ),
                     ],
                   ),
@@ -1620,11 +1694,12 @@ class HomeContent extends StatelessWidget {
                     flex: 2,
                     child: ElevatedButton.icon(
                       onPressed: () {
+                        onRefresh?.call();
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'Telemetri & daya modul GPS ${vehicle.name} dicek: $battery% (Optimal - 12.6V).',
+                              'Memperbarui data telemetri ${vehicle.name}...',
                             ),
                             backgroundColor: AppColors.primary,
                             behavior: SnackBarBehavior.floating,
@@ -1633,7 +1708,7 @@ class HomeContent extends StatelessWidget {
                       },
                       icon: const Icon(Icons.sync_rounded, size: 18),
                       label: const Text(
-                        'Refresh Status Daya',
+                        'Refresh Telemetri',
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                       style: ElevatedButton.styleFrom(

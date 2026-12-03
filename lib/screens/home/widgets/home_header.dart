@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../models/vehicle_model.dart';
 import '../../../services/api_service.dart';
 
 class HomeHeader extends StatelessWidget {
@@ -8,6 +9,7 @@ class HomeHeader extends StatelessWidget {
   final bool isLoading;
   final VoidCallback onRefresh;
   final VoidCallback onProfileTap;
+  final VehicleModel? vehicle;
 
   const HomeHeader({
     super.key,
@@ -15,6 +17,7 @@ class HomeHeader extends StatelessWidget {
     required this.isLoading,
     required this.onRefresh,
     required this.onProfileTap,
+    this.vehicle,
   });
 
   String get _subtitleText {
@@ -25,8 +28,21 @@ class HomeHeader extends StatelessWidget {
         return 'Profil & Pengaturan Akun';
       case 0:
       default:
-        return 'Pelacakan GPS Aktif';
+        final v = vehicle;
+        if (v == null) return 'Belum Ada Armada';
+        if (v.isGpsFix) return 'GPS Aktif • ${v.satellites} Satelit';
+        if (v.isGpsOnline) return 'ESP32 Online • Cari Satelit';
+        return 'ESP32 Offline';
     }
+  }
+
+  Color get _statusDotColor {
+    if (selectedIndex != 0) return AppColors.success;
+    final v = vehicle;
+    if (v == null) return Colors.white54;
+    if (v.isGpsFix) return AppColors.success;
+    if (v.isGpsOnline) return AppColors.warning;
+    return AppColors.danger;
   }
 
   void _showNotificationSheet(BuildContext context) {
@@ -117,10 +133,10 @@ class HomeHeader extends StatelessWidget {
                 iconColor: AppColors.primary,
                 title: ApiService.useLocalDatabase
                     ? 'Penyimpanan In-App Siap'
-                    : 'Basis Data SQLite Siap',
+                    : 'Basis Data PostgreSQL (Cloud) Siap',
                 description: ApiService.useLocalDatabase
                     ? 'Data armada dan riwayat GPS tersimpan langsung di HP.'
-                    : 'Data armada dan riwayat koordinat terkelola di database server.',
+                    : 'Data armada, telemetri ESP32, dan riwayat GPS tersimpan di cloud database.',
                 time: 'Aktif',
               ),
               const SizedBox(height: 12),
@@ -293,13 +309,13 @@ class HomeHeader extends StatelessWidget {
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      // Solid Green Live Indicator Dot
+                      // Dynamic Live Status Indicator Dot
                       Container(
                         width: 8,
                         height: 8,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: AppColors.success,
+                          color: _statusDotColor,
                         ),
                       ),
                       const SizedBox(width: 6),

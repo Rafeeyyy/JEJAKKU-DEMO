@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
@@ -20,6 +21,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
   bool _isLoading = false;
+  Timer? _autoRefreshTimer;
 
   final List<VehicleModel> _vehicles = [];
 
@@ -27,10 +29,22 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _fetchVehicles();
+    _autoRefreshTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _fetchVehicles(silent: true),
+    );
   }
 
-  Future<void> _fetchVehicles() async {
-    setState(() => _isLoading = true);
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetchVehicles({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() => _isLoading = true);
+    }
     try {
       final fetched = await ApiService.getVehicles();
       if (mounted) {
@@ -42,7 +56,7 @@ class _HomePageState extends State<HomePage> {
     } catch (e) {
       debugPrint('Info: Server fetch failed: $e');
     } finally {
-      if (mounted) {
+      if (!silent && mounted) {
         setState(() => _isLoading = false);
       }
     }
@@ -163,11 +177,12 @@ class _HomePageState extends State<HomePage> {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => TrackingPage(vehicle: vehicle)),
-    );
+    ).then((_) => _fetchVehicles(silent: true));
   }
 
   @override
   Widget build(BuildContext context) {
+    final activeVehicle = _vehicles.isNotEmpty ? _vehicles.first : null;
     return Scaffold(
       backgroundColor: const Color.fromARGB(255, 240, 243, 244),
       body: SafeArea(
@@ -177,6 +192,7 @@ class _HomePageState extends State<HomePage> {
             HomeHeader(
               selectedIndex: _selectedIndex,
               isLoading: _isLoading,
+              vehicle: activeVehicle,
               onRefresh: _fetchVehicles,
               onProfileTap: () {
                 setState(() => _selectedIndex = 2);
@@ -189,13 +205,14 @@ class _HomePageState extends State<HomePage> {
                 index: _selectedIndex,
                 children: [
                   HomeContent(
-                    vehicle: _vehicles.isNotEmpty ? _vehicles.first : null,
+                    vehicle: activeVehicle,
                     onTrack: () {
-                      if (_vehicles.isNotEmpty) {
-                        _openTracking(_vehicles.first);
+                      if (activeVehicle != null) {
+                        _openTracking(activeVehicle);
                       }
                     },
                     onAddVehicle: _showAddVehicleDialog,
+                    onRefresh: _fetchVehicles,
                   ),
                   SearchContent(
                     vehicles: _vehicles,

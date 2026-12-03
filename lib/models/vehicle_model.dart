@@ -9,14 +9,24 @@ class VehicleModel {
   final Map<String, dynamic>? lastPosition;
   final Map<String, dynamic>? telemetry;
 
-  int get batteryLevel => (lastPosition?['battery'] as num?)?.toInt() ?? 92;
+  int get batteryLevel => (lastPosition?['battery'] as num?)?.toInt() ?? 0;
   double get speedKmh => (telemetry?['speedKmh'] as num?)?.toDouble() ?? 0.0;
+  double get maxSpeedKmh => (telemetry?['maxSpeedKmh'] as num?)?.toDouble() ?? 0.0;
+  double get avgSpeedKmh => (telemetry?['avgSpeedKmh'] as num?)?.toDouble() ?? 0.0;
+  double get tripDistanceM => (telemetry?['tripDistanceM'] as num?)?.toDouble() ?? 0.0;
   double get odometerKm => (telemetry?['odometerKm'] as num?)?.toDouble() ?? 0.0;
   double get oilKm => (telemetry?['oilKm'] as num?)?.toDouble() ?? 0.0;
   double get oilLimitKm => (telemetry?['oilLimitKm'] as num?)?.toDouble() ?? 2000.0;
+  double get oilRemainingKm => (oilLimitKm - oilKm).clamp(0.0, oilLimitKm);
+  double get oilProgress => oilLimitKm > 0 ? (oilKm / oilLimitKm).clamp(0.0, 1.0) : 0.0;
   int get satellites => (telemetry?['satellites'] as num?)?.toInt() ?? 0;
+  double get hdop => (telemetry?['hdop'] as num?)?.toDouble() ?? 0.0;
+  double get altitudeM => (telemetry?['altitudeM'] as num?)?.toDouble() ?? 0.0;
+  bool get moving => telemetry?['moving'] == true;
   bool get oilAlert => telemetry?['oilAlert'] == true;
   bool get buzzerOn => telemetry?['buzzerOn'] == true;
+  bool get buzzerSilenced => telemetry?['buzzerSilenced'] == true;
+  String? get lastTelemetryAt => telemetry?['lastTelemetryAt'] as String?;
   bool get isGpsOnline => status == 'connected' || status == 'searching';
   bool get isGpsFix => status == 'connected';
   String get statusLabel {
