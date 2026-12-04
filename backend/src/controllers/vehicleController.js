@@ -148,9 +148,68 @@ async function queueBuzzerOff(req, res, next) {
       cmd_buzzer_off: true,
       cmd_buzzer_test: false,
       buzzer_on: false,
+      theft_alert: false,
       buzzer_silenced: true
     });
     return res.json({ success: true, message: 'Perintah MATIKAN BUZZER dikirim ke ESP32' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function queueFindBike(req, res, next) {
+  try {
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_find_bike: true
+    });
+    return res.json({ success: true, message: 'Perintah CARI MOTOR (3x beep) dikirim ke ESP32' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function queueParkingMode(req, res, next) {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    const patch = {
+      cmd_parking_mode: enabled ? 1 : 0,
+      parking_mode: enabled
+    };
+    if (!enabled) {
+      patch.theft_alert = false;
+      patch.parking_dist_m = 0;
+    }
+    await store.applyVehiclePatch(req.params.id, patch);
+    return res.json({
+      success: true,
+      parkingMode: enabled,
+      message: enabled
+        ? 'Kunci Parkir (Anti-Maling) DIAKTIFKAN pada ESP32'
+        : 'Kunci Parkir DIMATIKAN pada ESP32'
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function queueSpeedLimit(req, res, next) {
+  try {
+    const raw = parseFloat(req.body?.limitKmh);
+    if (Number.isNaN(raw) || raw < 10 || raw > 250) {
+      return res.status(400).json({
+        success: false,
+        message: 'Batas kecepatan harus antara 10 sampai 250 km/jam'
+      });
+    }
+    await store.applyVehiclePatch(req.params.id, {
+      cmd_speed_limit_kmh: raw,
+      speed_limit_kmh: raw
+    });
+    return res.json({
+      success: true,
+      speedLimitKmh: raw,
+      message: `Speed Limit diubah ke ${raw} km/jam`
+    });
   } catch (error) {
     next(error);
   }
@@ -251,6 +310,9 @@ module.exports = {
   deleteVehicle,
   queueBuzzerOff,
   queueBuzzerTest,
+  queueFindBike,
+  queueParkingMode,
+  queueSpeedLimit,
   queueResetOil,
   queueResetOdo,
   queueResetTrip,

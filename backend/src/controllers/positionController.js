@@ -24,8 +24,16 @@ async function updatePosition(req, res, next) {
       fix,
       moving,
       oilAlert,
+      overspeed,
+      speedLimitKmh,
+      parkingMode,
+      parkLat,
+      parkLng,
+      parkingDistM,
+      theftAlert,
       buzzerOn,
-      buzzerSilenced
+      buzzerSilenced,
+      bufferedPoints
     } = req.body;
 
     if (!vehicleId) {
@@ -60,6 +68,8 @@ async function updatePosition(req, res, next) {
     const isFix = fix !== undefined ? Boolean(fix) && hasValidCoord : hasValidCoord;
     const isMoving = moving !== undefined ? Boolean(moving) : numSpeed >= 1.5;
     const isOilAlert = oilAlert !== undefined ? Boolean(oilAlert) : numOilKm >= numOilLimit;
+    const numSpeedLimit = parseFloat(speedLimitKmh ?? 110) || 110;
+    const isOverspeed = overspeed !== undefined ? Boolean(overspeed) : (isFix && numSpeed >= numSpeedLimit);
 
     const posAddress =
       address ||
@@ -84,8 +94,16 @@ async function updatePosition(req, res, next) {
       isFix,
       isMoving,
       isOilAlert,
+      isOverspeed,
+      speedLimitKmh: numSpeedLimit,
+      parkingMode: Boolean(parkingMode),
+      parkLat: parseFloat(parkLat ?? 0) || 0,
+      parkLng: parseFloat(parkLng ?? 0) || 0,
+      parkingDistM: parseFloat(parkingDistM ?? 0) || 0,
+      theftAlert: Boolean(theftAlert),
       isBuzzerOn: Boolean(buzzerOn),
-      isBuzzerSilenced: Boolean(buzzerSilenced)
+      isBuzzerSilenced: Boolean(buzzerSilenced),
+      bufferedPoints: Array.isArray(bufferedPoints) ? bufferedPoints : []
     });
 
     if (!result) {

@@ -24,6 +24,11 @@ class VehicleModel {
   double get altitudeM => (telemetry?['altitudeM'] as num?)?.toDouble() ?? 0.0;
   bool get moving => telemetry?['moving'] == true;
   bool get oilAlert => telemetry?['oilAlert'] == true;
+  bool get overspeed => telemetry?['overspeed'] == true;
+  double get speedLimitKmh => (telemetry?['speedLimitKmh'] as num?)?.toDouble() ?? 110.0;
+  bool get parkingMode => telemetry?['parkingMode'] == true;
+  double get parkingDistM => (telemetry?['parkingDistM'] as num?)?.toDouble() ?? 0.0;
+  bool get theftAlert => telemetry?['theftAlert'] == true;
   bool get buzzerOn => telemetry?['buzzerOn'] == true;
   bool get buzzerSilenced => telemetry?['buzzerSilenced'] == true;
   String? get lastTelemetryAt => telemetry?['lastTelemetryAt'] as String?;

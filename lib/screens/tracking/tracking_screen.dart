@@ -113,6 +113,134 @@ class _TrackingPageState extends State<TrackingPage> {
     _fetchLiveTracking(showSpinner: false);
   }
 
+  Future<void> _showClearRouteDialog() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bersihkan Jejak Rute?'),
+        content: const Text(
+          'Garis rute perjalanan di peta akan dibersihkan. Total Odometer dan hitungan servis oli TIDAK ikut terhapus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Bersihkan'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final id = widget.vehicle.id;
+      if (id == null) return;
+      final success = await ApiService.clearPositionHistory(id);
+      if (!mounted) return;
+      if (success) {
+        setState(() {
+          if (_route.isNotEmpty) {
+            _route = [_route.last];
+          }
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Jejak rute peta berhasil dibersihkan!'
+                : 'Gagal membersihkan jejak rute.',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showSpeedLimitDialog(double currentLimit) async {
+    final controller =
+        TextEditingController(text: currentLimit.toStringAsFixed(0));
+    final chosen = await showDialog<double>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Atur Batas Kecepatan'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Buzzer akan berbunyi cepat saat kecepatan mencapai batas ini dan otomatis berhenti saat turun di bawahnya.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [40, 60, 80, 100, 110].map((v) {
+                  return ActionChip(
+                    label: Text('$v km/j'),
+                    onPressed: () {
+                      controller.text = '$v';
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Batas Kecepatan (10–250 km/jam)',
+                  suffixText: 'km/jam',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                final val = double.tryParse(controller.text.trim());
+                if (val == null || val < 10 || val > 250) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('Masukkan angka antara 10 sampai 250'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, val);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        );
+      },
+    );
+    if (chosen != null) {
+      await _sendAction(
+        (id) => ApiService.setSpeedLimit(id, chosen),
+        'Speed Limit diubah ke ${chosen.toStringAsFixed(0)} km/jam',
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final LatLng latestPoint = _route.isNotEmpty ? _route.last : jogjaDefault;
@@ -124,13 +252,23 @@ class _TrackingPageState extends State<TrackingPage> {
     final double oilKm = (_telemetry['oilKm'] as num?)?.toDouble() ?? 0.0;
     final double oilLimitKm =
         (_telemetry['oilLimitKm'] as num?)?.toDouble() ?? 2000.0;
+    final double speedLimitKmh =
+        (_telemetry['speedLimitKmh'] as num?)?.toDouble() ?? 110.0;
     final int sats = (_telemetry['satellites'] as num?)?.toInt() ?? 0;
     final bool isOnline = _telemetry['isOnline'] == true;
     final bool gpsFix = _telemetry['gpsFix'] == true;
     final bool oilAlert = _telemetry['oilAlert'] == true || oilKm >= oilLimitKm;
+    final bool overspeed = _telemetry['overspeed'] == true;
+    final bool parkingMode = _telemetry['parkingMode'] == true;
+    final bool theftAlert = _telemetry['theftAlert'] == true;
+    final double parkLat = (_telemetry['parkLat'] as num?)?.toDouble() ?? 0.0;
+    final double parkLng = (_telemetry['parkLng'] as num?)?.toDouble() ?? 0.0;
+    final double parkingDistM =
+        (_telemetry['parkingDistM'] as num?)?.toDouble() ?? 0.0;
     final bool buzzerOn = _telemetry['buzzerOn'] == true;
     final double oilProgress = (oilKm / oilLimitKm).clamp(0.0, 1.0);
     final double remainKm = oilLimitKm - oilKm;
+    final bool hasAnyAlert = theftAlert || overspeed || oilAlert || buzzerOn;
 
     return Scaffold(
       appBar: AppBar(
@@ -141,6 +279,11 @@ class _TrackingPageState extends State<TrackingPage> {
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_sweep_rounded),
+            tooltip: 'Bersihkan Jejak Rute',
+            onPressed: _showClearRouteDialog,
+          ),
           IconButton(
             icon: _isLoading
                 ? const SizedBox(
@@ -184,6 +327,24 @@ class _TrackingPageState extends State<TrackingPage> {
                 ),
               MarkerLayer(
                 markers: [
+                  if (parkingMode && (parkLat != 0 || parkLng != 0))
+                    Marker(
+                      point: LatLng(parkLat, parkLng),
+                      width: 36,
+                      height: 36,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: theftAlert ? AppColors.danger : AppColors.warning,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: const Icon(
+                          Icons.lock_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                    ),
                   Marker(
                     point: latestPoint,
                     width: 150,
@@ -257,7 +418,7 @@ class _TrackingPageState extends State<TrackingPage> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: buzzerOn ? AppColors.danger : Colors.transparent,
+                  color: hasAnyAlert ? AppColors.danger : Colors.transparent,
                   width: 2,
                 ),
                 boxShadow: [
@@ -272,7 +433,7 @@ class _TrackingPageState extends State<TrackingPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (oilAlert || buzzerOn)
+                  if (hasAnyAlert)
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 10),
@@ -286,9 +447,13 @@ class _TrackingPageState extends State<TrackingPage> {
                         border: Border.all(color: AppColors.danger),
                       ),
                       child: Text(
-                        buzzerOn
-                            ? 'BUZZER AKTIF! Sudah 2.000 km — Waktunya ganti oli!'
-                            : 'Pengingat: Sudah mencapai 2.000 km (Ganti Oli)',
+                        theftAlert
+                            ? 'ANTI-MALING AKTIF! Motor bergeser ${parkingDistM.toStringAsFixed(0)} m dari titik parkir!'
+                            : (overspeed
+                                ? 'OVERSPEED! ${speedKmh.toStringAsFixed(1)} km/j melebihi batas ${speedLimitKmh.toStringAsFixed(0)} km/j!'
+                                : (buzzerOn
+                                    ? 'BUZZER AKTIF! Sudah 2.000 km — Waktunya ganti oli!'
+                                    : 'Pengingat: Sudah mencapai 2.000 km (Ganti Oli)')),
                         style: const TextStyle(
                           color: AppColors.danger,
                           fontSize: 12,
@@ -371,6 +536,117 @@ class _TrackingPageState extends State<TrackingPage> {
                   ),
 
                   const SizedBox(height: 10),
+
+                  // Baris Kontrol Cepat: Kunci Parkir, Cari Motor, Atur Speed Limit
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: parkingMode
+                                ? (theftAlert
+                                    ? AppColors.danger
+                                    : AppColors.warning)
+                                : const Color(0xFFE8F4F6),
+                            foregroundColor: parkingMode
+                                ? Colors.white
+                                : AppColors.primary,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: 4,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: Icon(
+                            parkingMode
+                                ? Icons.lock_rounded
+                                : Icons.lock_open_rounded,
+                            size: 15,
+                          ),
+                          label: Text(
+                            parkingMode ? 'Terkunci' : 'Parkir',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: () => _sendAction(
+                            (id) => ApiService.setParkingMode(id, !parkingMode),
+                            !parkingMode
+                                ? 'Kunci Parkir (Anti-Maling) DIAKTIFKAN!'
+                                : 'Kunci Parkir DIMATIKAN',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFE8F4F6),
+                            foregroundColor: AppColors.primary,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: 4,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(Icons.campaign_rounded, size: 15),
+                          label: const Text(
+                            'Cari Motor',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: () => _sendAction(
+                            ApiService.findBike,
+                            'Perintah CARI MOTOR (3x bunyi) dikirim ke ESP32',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: overspeed
+                                ? AppColors.danger
+                                : const Color(0xFFE8F4F6),
+                            foregroundColor: overspeed
+                                ? Colors.white
+                                : AppColors.primary,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: 4,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(Icons.speed_rounded, size: 15),
+                          label: Text(
+                            '${speedLimitKmh.toStringAsFixed(0)} km/j',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: () => _showSpeedLimitDialog(speedLimitKmh),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 8),
 
                   // Tombol Utama: Matikan Buzzer & Reset Oli & Odo
                   Row(

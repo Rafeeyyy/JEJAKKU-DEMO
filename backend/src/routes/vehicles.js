@@ -10,9 +10,12 @@ router.post('/', vehicleController.createVehicle);
 router.get('/:id', vehicleController.getVehicleById);
 router.delete('/:id', vehicleController.deleteVehicle);
 
-// Kontrol IoT ESP32 (Buzzer, Servis Oli 2000 km, Odometer, Trip)
+// Kontrol IoT ESP32 (Buzzer, Cari Motor, Mode Parkir, Speed Limit, Servis Oli 2000 km)
 router.post('/:id/buzzer-off', vehicleController.queueBuzzerOff);
 router.post('/:id/buzzer-test', vehicleController.queueBuzzerTest);
+router.post('/:id/find-bike', vehicleController.queueFindBike);
+router.post('/:id/parking-mode', vehicleController.queueParkingMode);
+router.post('/:id/speed-limit', vehicleController.queueSpeedLimit);
 router.post('/:id/reset-oil', vehicleController.queueResetOil);
 router.post('/:id/reset-odo', vehicleController.queueResetOdo);
 router.post('/:id/reset-trip', vehicleController.queueResetTrip);

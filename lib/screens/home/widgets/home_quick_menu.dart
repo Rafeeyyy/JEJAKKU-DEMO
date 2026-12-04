@@ -158,38 +158,58 @@ class HomeQuickMenu extends StatelessWidget {
             'Jarak Tempuh Oli',
             '${oilKm.toStringAsFixed(1)} / ${oilLimit.toStringAsFixed(0)} km',
           ),
+          const SizedBox(height: 10),
+          _buildInfoRow(
+            'Batas Kecepatan',
+            '${(v?.speedLimitKmh ?? 110.0).toStringAsFixed(0)} km/jam',
+          ),
+          const SizedBox(height: 10),
+          _buildInfoRow(
+            'Kunci Parkir',
+            v?.parkingMode == true ? 'AKTIF (40m)' : 'Nonaktif',
+            isBadge: true,
+            badgeColor: v?.parkingMode == true ? AppColors.warning : Colors.grey,
+          ),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: oilAlert
-                  ? const Color(0xFFFDECEC)
-                  : const Color(0xFFFFF8E7),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  oilAlert
-                      ? Icons.warning_amber_rounded
-                      : Icons.info_outline_rounded,
-                  color: oilAlert ? AppColors.danger : Colors.orange,
-                  size: 22,
+          if (v?.id != null) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final ok = await ApiService.findBike(v!.id!);
+                  onRefresh?.call();
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? 'Perintah Cari Motor (3x beep) terkirim ke ESP32.'
+                              : 'Gagal mengirim perintah Cari Motor.',
+                        ),
+                        backgroundColor:
+                            ok ? AppColors.primary : AppColors.danger,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.campaign_rounded, size: 18),
+                label: const Text(
+                  'Cari Motor (Bunyi 3x)',
+                  style: TextStyle(fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    oilAlert
-                        ? 'Batas ganti oli 2.000 km telah tercapai! Tekan Matikan Buzzer untuk membisukan alarm, lalu Reset Oli & Odo setelah ganti oli.'
-                        : 'Buzzer pada ESP32 akan otomatis berbunyi ketika odometer oli mencapai ${oilLimit.toStringAsFixed(0)} km.',
-                    style: const TextStyle(fontSize: 12, color: Colors.black87),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.primary),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-          if (v?.id != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -368,9 +388,10 @@ class HomeQuickMenu extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _buildInfoRow(
-            'Lokasi Terakhir',
-            (v?.lastPosition?['address'] as String?) ??
-                'Belum ada koordinat GPS',
+            'Koordinat Terakhir',
+            v?.lastPosition != null
+                ? '${(v!.lastPosition!['lat'] as num).toStringAsFixed(5)}, ${(v.lastPosition!['lng'] as num).toStringAsFixed(5)}'
+                : 'Belum ada koordinat GPS',
           ),
         ],
       ),
@@ -444,8 +465,8 @@ class HomeQuickMenu extends StatelessWidget {
         'onTap': onTrack,
       },
       {
-        'title': 'Kontrol Buzzer',
-        'subtitle': vehicle?.buzzerOn == true ? 'Alarm Aktif!' : 'Alarm oli',
+        'title': 'Buzzer',
+        'subtitle': vehicle?.buzzerOn == true ? 'Alarm Aktif!' : 'Alarm & Cari',
         'icon': Icons.notifications_active_rounded,
         'color': const Color(0xFFE76F51),
         'bg': const Color(0xFFFDF0ED),

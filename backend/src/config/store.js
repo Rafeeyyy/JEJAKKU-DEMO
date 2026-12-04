@@ -197,6 +197,16 @@ async function initStore() {
         cmd_reset_trip BOOLEAN DEFAULT FALSE,
         cmd_set_oil_km DOUBLE PRECISION
       );
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS overspeed BOOLEAN DEFAULT FALSE;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS speed_limit_kmh DOUBLE PRECISION DEFAULT 110;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS parking_mode BOOLEAN DEFAULT FALSE;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS park_lat DOUBLE PRECISION DEFAULT 0;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS park_lng DOUBLE PRECISION DEFAULT 0;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS parking_dist_m DOUBLE PRECISION DEFAULT 0;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS theft_alert BOOLEAN DEFAULT FALSE;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_find_bike BOOLEAN DEFAULT FALSE;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_parking_mode INTEGER;
+      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_speed_limit_kmh DOUBLE PRECISION;
       CREATE TABLE IF NOT EXISTS positions (
         id SERIAL PRIMARY KEY,
         vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
@@ -264,6 +274,13 @@ function formatTelemetry(v) {
     liveStatus,
     moving: isOnline && Boolean(v.moving),
     oilAlert: Boolean(v.oil_alert),
+    overspeed: isOnline && Boolean(v.overspeed),
+    speedLimitKmh: Number(v.speed_limit_kmh || 110),
+    parkingMode: Boolean(v.parking_mode),
+    parkLat: Number(v.park_lat || 0),
+    parkLng: Number(v.park_lng || 0),
+    parkingDistM: Number(v.parking_dist_m || 0),
+    theftAlert: Boolean(v.theft_alert),
     buzzerOn: isOnline && Boolean(v.buzzer_on),
     buzzerSilenced: Boolean(v.buzzer_silenced),
     lastTelemetryAt: v.last_telemetry_at ? new Date(v.last_telemetry_at).toISOString() : null
@@ -446,14 +463,27 @@ const store = {
     const commands = {
       buzzerOff: Boolean(vehicle.cmd_buzzer_off),
       buzzerTest: Boolean(vehicle.cmd_buzzer_test),
+      findBike: Boolean(vehicle.cmd_find_bike),
+      parkingMode:
+        vehicle.cmd_parking_mode === 1
+          ? true
+          : vehicle.cmd_parking_mode === 0
+            ? false
+            : null,
       resetOil: Boolean(vehicle.cmd_reset_oil),
       resetOdo: Boolean(vehicle.cmd_reset_odo),
       resetTrip: Boolean(vehicle.cmd_reset_trip),
       setOilKm:
         vehicle.cmd_set_oil_km !== null && vehicle.cmd_set_oil_km !== undefined
           ? Number(vehicle.cmd_set_oil_km)
+          : null,
+      setSpeedLimit:
+        vehicle.cmd_speed_limit_kmh !== null && vehicle.cmd_speed_limit_kmh !== undefined
+          ? Number(vehicle.cmd_speed_limit_kmh)
           : null
     };
+
+    const buffered = Array.isArray(data.bufferedPoints) ? data.bufferedPoints : [];
 
     if (USE_PG) {
       await pgPool.query(
@@ -462,18 +492,43 @@ const store = {
            trip_distance_m=$4, odometer_km=$5, oil_km=$6, oil_limit_km=$7,
            satellites=$8, hdop=$9, course_deg=$10, altitude_m=$11,
            gps_fix=$12, moving=$13, oil_alert=$14, buzzer_on=$15, buzzer_silenced=$16,
-           last_telemetry_at=$17,
-           cmd_buzzer_off=FALSE, cmd_buzzer_test=FALSE, cmd_reset_oil=FALSE,
-           cmd_reset_odo=FALSE, cmd_reset_trip=FALSE, cmd_set_oil_km=NULL
-         WHERE id=$18`,
+           overspeed=$17, speed_limit_kmh=$18, parking_mode=$19,
+           park_lat=$20, park_lng=$21, parking_dist_m=$22, theft_alert=$23,
+           last_telemetry_at=$24,
+           cmd_buzzer_off=FALSE, cmd_buzzer_test=FALSE, cmd_find_bike=FALSE,
+           cmd_parking_mode=NULL, cmd_reset_oil=FALSE, cmd_reset_odo=FALSE,
+           cmd_reset_trip=FALSE, cmd_set_oil_km=NULL, cmd_speed_limit_kmh=NULL
+         WHERE id=$25`,
         [
           data.speedKmh, data.maxSpeedKmh, data.avgSpeedKmh,
           data.tripDistanceM, data.odometerKm, data.oilKm, data.oilLimitKm,
           data.satellites, data.hdop, data.courseDeg, data.altitudeM,
           data.isFix, data.isMoving, data.isOilAlert, data.isBuzzerOn, data.isBuzzerSilenced,
+          data.isOverspeed, data.speedLimitKmh, data.parkingMode,
+          data.parkLat, data.parkLng, data.parkingDistM, data.theftAlert,
           data.timestamp, vid
         ]
       );
+
+      for (const pt of buffered) {
+        const bLat = parseFloat(pt.lat);
+        const bLng = parseFloat(pt.lng);
+        if (!Number.isNaN(bLat) && !Number.isNaN(bLng) && (bLat !== 0 || bLng !== 0)) {
+          await pgPool.query(
+            `INSERT INTO positions (vehicle_id, lat, lng, address, timestamp, speed_kmh, odometer_km, oil_km, satellites)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+            [
+              vid, bLat, bLng,
+              `Buffer Offline | Odo: ${Number(pt.odometerKm || 0).toFixed(2)} km`,
+              data.timestamp,
+              Number(pt.speedKmh || 0),
+              Number(pt.odometerKm || 0),
+              Number(pt.oilKm || 0),
+              Number(pt.satellites || 0)
+            ]
+          );
+        }
+      }
 
       let inserted = null;
       if (data.isFix) {
@@ -520,16 +575,48 @@ const store = {
       gps_fix: data.isFix,
       moving: data.isMoving,
       oil_alert: data.isOilAlert,
+      overspeed: data.isOverspeed,
+      speed_limit_kmh: data.speedLimitKmh,
+      parking_mode: data.parkingMode,
+      park_lat: data.parkLat,
+      park_lng: data.parkLng,
+      parking_dist_m: data.parkingDistM,
+      theft_alert: data.theftAlert,
       buzzer_on: data.isBuzzerOn,
       buzzer_silenced: data.isBuzzerSilenced,
       last_telemetry_at: data.timestamp,
       cmd_buzzer_off: false,
       cmd_buzzer_test: false,
+      cmd_find_bike: false,
+      cmd_parking_mode: null,
       cmd_reset_oil: false,
       cmd_reset_odo: false,
       cmd_reset_trip: false,
-      cmd_set_oil_km: null
+      cmd_set_oil_km: null,
+      cmd_speed_limit_kmh: null
     });
+
+    for (const pt of buffered) {
+      const bLat = parseFloat(pt.lat);
+      const bLng = parseFloat(pt.lng);
+      if (!Number.isNaN(bLat) && !Number.isNaN(bLng) && (bLat !== 0 || bLng !== 0)) {
+        s.positions.push({
+          id: s.nextPositionId++,
+          vehicle_id: vid,
+          lat: bLat,
+          lng: bLng,
+          address: `Buffer Offline | Odo: ${Number(pt.odometerKm || 0).toFixed(2)} km`,
+          speed_kmh: Number(pt.speedKmh || 0),
+          odometer_km: Number(pt.odometerKm || 0),
+          oil_km: Number(pt.oilKm || 0),
+          satellites: Number(pt.satellites || 0),
+          hdop: 0,
+          course_deg: 0,
+          altitude_m: 0,
+          timestamp: data.timestamp
+        });
+      }
+    }
 
     let inserted = null;
     if (data.isFix) {

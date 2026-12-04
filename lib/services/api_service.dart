@@ -646,6 +646,15 @@ class ApiService {
   static Future<bool> testBuzzer(int vehicleId) =>
       _sendVehicleControl(vehicleId, 'buzzer-test');
 
+  static Future<bool> findBike(int vehicleId) =>
+      _sendVehicleControl(vehicleId, 'find-bike');
+
+  static Future<bool> setParkingMode(int vehicleId, bool enabled) =>
+      _sendVehicleControl(vehicleId, 'parking-mode', {'enabled': enabled});
+
+  static Future<bool> setSpeedLimit(int vehicleId, double limitKmh) =>
+      _sendVehicleControl(vehicleId, 'speed-limit', {'limitKmh': limitKmh});
+
   static Future<bool> resetOilService(int vehicleId) =>
       _sendVehicleControl(vehicleId, 'reset-oil');
 
@@ -654,4 +663,24 @@ class ApiService {
 
   static Future<bool> simulateOil2000Km(int vehicleId, {double km = 2000}) =>
       _sendVehicleControl(vehicleId, 'simulate-oil', {'km': km});
+
+  static Future<bool> clearPositionHistory(int vehicleId) async {
+    if (useLocalDatabase) {
+      _localPositions[vehicleId] = [];
+      return true;
+    }
+    try {
+      final url = Uri.parse('$baseUrl/api/vehicles/$vehicleId/history');
+      final response =
+          await http.delete(url, headers: _headers).timeout(requestTimeout);
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return data['success'] == true;
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Error clearPositionHistory: $e');
+      return false;
+    }
+  }
 }
