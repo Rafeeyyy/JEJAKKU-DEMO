@@ -144,13 +144,19 @@ async function deleteVehicle(req, res, next) {
 // === KONTROL DARI APLIKASI KE ESP32 ===
 async function queueBuzzerOff(req, res, next) {
   try {
-    await store.applyVehiclePatch(req.params.id, {
+    const v = await store.getVehicle(req.params.id);
+    const patch = {
       cmd_buzzer_off: true,
       cmd_buzzer_test: false,
       buzzer_on: false,
       theft_alert: false,
       buzzer_silenced: true
-    });
+    };
+    if (v?.theft_alert) {
+      patch.parking_mode = false;
+      patch.parking_dist_m = 0;
+    }
+    await store.applyVehiclePatch(req.params.id, patch);
     return res.json({ success: true, message: 'Perintah MATIKAN BUZZER dikirim ke ESP32' });
   } catch (error) {
     next(error);
