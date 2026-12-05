@@ -148,103 +148,127 @@ function saveFileState() {
   } catch (_) {}
 }
 
+let initPromise = null;
+
 async function initStore() {
   if (initialized) return;
-  if (USE_PG) {
-    const { Pool } = require('pg');
-    pgPool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false }
-    });
-    await pgPool.query(`
-      CREATE TABLE IF NOT EXISTS users (
-        id SERIAL PRIMARY KEY,
-        username TEXT UNIQUE NOT NULL,
-        email TEXT UNIQUE NOT NULL,
-        password TEXT NOT NULL,
-        name TEXT,
-        created_at TIMESTAMPTZ DEFAULT NOW()
-      );
-      CREATE TABLE IF NOT EXISTS vehicles (
-        id SERIAL PRIMARY KEY,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        plate TEXT UNIQUE NOT NULL,
-        is_motor BOOLEAN DEFAULT TRUE,
-        status TEXT DEFAULT 'connected',
-        created_at TIMESTAMPTZ DEFAULT NOW(),
-        speed_kmh DOUBLE PRECISION DEFAULT 0,
-        max_speed_kmh DOUBLE PRECISION DEFAULT 0,
-        avg_speed_kmh DOUBLE PRECISION DEFAULT 0,
-        trip_distance_m DOUBLE PRECISION DEFAULT 0,
-        odometer_km DOUBLE PRECISION DEFAULT 0,
-        oil_km DOUBLE PRECISION DEFAULT 0,
-        oil_limit_km DOUBLE PRECISION DEFAULT 2000,
-        satellites INTEGER DEFAULT 0,
-        hdop DOUBLE PRECISION DEFAULT 0,
-        course_deg DOUBLE PRECISION DEFAULT 0,
-        altitude_m DOUBLE PRECISION DEFAULT 0,
-        gps_fix BOOLEAN DEFAULT FALSE,
-        moving BOOLEAN DEFAULT FALSE,
-        oil_alert BOOLEAN DEFAULT FALSE,
-        buzzer_on BOOLEAN DEFAULT FALSE,
-        buzzer_silenced BOOLEAN DEFAULT FALSE,
-        last_telemetry_at TIMESTAMPTZ,
-        cmd_buzzer_off BOOLEAN DEFAULT FALSE,
-        cmd_buzzer_test BOOLEAN DEFAULT FALSE,
-        cmd_reset_oil BOOLEAN DEFAULT FALSE,
-        cmd_reset_odo BOOLEAN DEFAULT FALSE,
-        cmd_reset_trip BOOLEAN DEFAULT FALSE,
-        cmd_set_oil_km DOUBLE PRECISION
-      );
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS overspeed BOOLEAN DEFAULT FALSE;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS speed_limit_kmh DOUBLE PRECISION DEFAULT 110;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS parking_mode BOOLEAN DEFAULT FALSE;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS park_lat DOUBLE PRECISION DEFAULT 0;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS park_lng DOUBLE PRECISION DEFAULT 0;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS parking_dist_m DOUBLE PRECISION DEFAULT 0;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS theft_alert BOOLEAN DEFAULT FALSE;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_find_bike BOOLEAN DEFAULT FALSE;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_parking_mode INTEGER;
-      ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_speed_limit_kmh DOUBLE PRECISION;
-      CREATE TABLE IF NOT EXISTS positions (
-        id SERIAL PRIMARY KEY,
-        vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
-        lat DOUBLE PRECISION NOT NULL,
-        lng DOUBLE PRECISION NOT NULL,
-        address TEXT,
-        speed_kmh DOUBLE PRECISION DEFAULT 0,
-        odometer_km DOUBLE PRECISION DEFAULT 0,
-        oil_km DOUBLE PRECISION DEFAULT 0,
-        satellites INTEGER DEFAULT 0,
-        hdop DOUBLE PRECISION DEFAULT 0,
-        course_deg DOUBLE PRECISION DEFAULT 0,
-        altitude_m DOUBLE PRECISION DEFAULT 0,
-        timestamp TIMESTAMPTZ DEFAULT NOW()
-      );
-    `);
+  if (initPromise) return initPromise;
 
-    const { rows } = await pgPool.query('SELECT COUNT(*)::int AS cnt FROM users');
-    if (rows[0].cnt === 0) {
-      const u = await pgPool.query(
-        `INSERT INTO users (username, email, password, name) VALUES ($1,$2,$3,$4) RETURNING id`,
-        ['aryacahyo', 'arya@jejakku.com', 'password123', 'Arya Cahyo']
+  initPromise = (async () => {
+    if (USE_PG) {
+      const { Pool } = require('pg');
+      pgPool = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        ssl: { rejectUnauthorized: false },
+        max: 3,
+        idleTimeoutMillis: 15000,
+        connectionTimeoutMillis: 5000
+      });
+
+      // Cek kolom terbaru tanpa table lock (hindari ALTER TABLE ACCESS EXCLUSIVE LOCK di cold start!)
+      const colCheck = await pgPool.query(
+        `SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'vehicles' AND column_name = 'cmd_speed_limit_kmh'
+         LIMIT 1`
       );
-      const uid = u.rows[0].id;
-      const v1 = await pgPool.query(
-        `INSERT INTO vehicles (user_id, name, plate, is_motor, status, odometer_km, oil_km, oil_limit_km)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [uid, 'Honda Vario 160 (ESP32)', 'AB 1234 XY', true, 'connected', 0, 0, 2000]
-      );
-      await pgPool.query(
-        `INSERT INTO positions (vehicle_id, lat, lng, address) VALUES ($1,$2,$3,$4)`,
-        [v1.rows[0].id, -7.743462, 110.354662, 'Yogyakarta (Menunggu sinyal ESP32)']
-      );
+
+      if (colCheck.rowCount === 0) {
+        await pgPool.query(`
+          CREATE TABLE IF NOT EXISTS users (
+            id SERIAL PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password TEXT NOT NULL,
+            name TEXT,
+            created_at TIMESTAMPTZ DEFAULT NOW()
+          );
+          CREATE TABLE IF NOT EXISTS vehicles (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            plate TEXT UNIQUE NOT NULL,
+            is_motor BOOLEAN DEFAULT TRUE,
+            status TEXT DEFAULT 'connected',
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            speed_kmh DOUBLE PRECISION DEFAULT 0,
+            max_speed_kmh DOUBLE PRECISION DEFAULT 0,
+            avg_speed_kmh DOUBLE PRECISION DEFAULT 0,
+            trip_distance_m DOUBLE PRECISION DEFAULT 0,
+            odometer_km DOUBLE PRECISION DEFAULT 0,
+            oil_km DOUBLE PRECISION DEFAULT 0,
+            oil_limit_km DOUBLE PRECISION DEFAULT 2000,
+            satellites INTEGER DEFAULT 0,
+            hdop DOUBLE PRECISION DEFAULT 0,
+            course_deg DOUBLE PRECISION DEFAULT 0,
+            altitude_m DOUBLE PRECISION DEFAULT 0,
+            gps_fix BOOLEAN DEFAULT FALSE,
+            moving BOOLEAN DEFAULT FALSE,
+            oil_alert BOOLEAN DEFAULT FALSE,
+            buzzer_on BOOLEAN DEFAULT FALSE,
+            buzzer_silenced BOOLEAN DEFAULT FALSE,
+            last_telemetry_at TIMESTAMPTZ,
+            cmd_buzzer_off BOOLEAN DEFAULT FALSE,
+            cmd_buzzer_test BOOLEAN DEFAULT FALSE,
+            cmd_reset_oil BOOLEAN DEFAULT FALSE,
+            cmd_reset_odo BOOLEAN DEFAULT FALSE,
+            cmd_reset_trip BOOLEAN DEFAULT FALSE,
+            cmd_set_oil_km DOUBLE PRECISION
+          );
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS overspeed BOOLEAN DEFAULT FALSE;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS speed_limit_kmh DOUBLE PRECISION DEFAULT 110;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS parking_mode BOOLEAN DEFAULT FALSE;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS park_lat DOUBLE PRECISION DEFAULT 0;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS park_lng DOUBLE PRECISION DEFAULT 0;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS parking_dist_m DOUBLE PRECISION DEFAULT 0;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS theft_alert BOOLEAN DEFAULT FALSE;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_find_bike BOOLEAN DEFAULT FALSE;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_parking_mode INTEGER;
+          ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS cmd_speed_limit_kmh DOUBLE PRECISION;
+          CREATE TABLE IF NOT EXISTS positions (
+            id SERIAL PRIMARY KEY,
+            vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+            lat DOUBLE PRECISION NOT NULL,
+            lng DOUBLE PRECISION NOT NULL,
+            address TEXT,
+            speed_kmh DOUBLE PRECISION DEFAULT 0,
+            odometer_km DOUBLE PRECISION DEFAULT 0,
+            oil_km DOUBLE PRECISION DEFAULT 0,
+            satellites INTEGER DEFAULT 0,
+            hdop DOUBLE PRECISION DEFAULT 0,
+            course_deg DOUBLE PRECISION DEFAULT 0,
+            altitude_m DOUBLE PRECISION DEFAULT 0,
+            timestamp TIMESTAMPTZ DEFAULT NOW()
+          );
+        `);
+
+        const { rows } = await pgPool.query('SELECT COUNT(*)::int AS cnt FROM users');
+        if (rows[0].cnt === 0) {
+          const u = await pgPool.query(
+            `INSERT INTO users (username, email, password, name) VALUES ($1,$2,$3,$4) RETURNING id`,
+            ['aryacahyo', 'arya@jejakku.com', 'password123', 'Arya Cahyo']
+          );
+          const uid = u.rows[0].id;
+          const v1 = await pgPool.query(
+            `INSERT INTO vehicles (user_id, name, plate, is_motor, status, odometer_km, oil_km, oil_limit_km)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+            [uid, 'Honda Vario 160 (ESP32)', 'AB 1234 XY', true, 'connected', 0, 0, 2000]
+          );
+          await pgPool.query(
+            `INSERT INTO positions (vehicle_id, lat, lng, address) VALUES ($1,$2,$3,$4)`,
+            [v1.rows[0].id, -7.743462, 110.354662, 'Yogyakarta (Menunggu sinyal ESP32)']
+          );
+        }
+      }
+    } else {
+      loadFileState();
     }
-  } else {
-    loadFileState();
-  }
-  initialized = true;
+    initialized = true;
+  })().catch((err) => {
+    initPromise = null;
+    throw err;
+  });
+
+  return initPromise;
 }
 
 function computeLiveStatus(v) {
