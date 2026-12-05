@@ -509,6 +509,15 @@ const store = {
 
     const buffered = Array.isArray(data.bufferedPoints) ? data.bufferedPoints : [];
 
+    // Jangan timpa state di DB dengan data lama ESP32 tepat saat perintah baru sedang dikirim balik (cegah tombol berkedip!)
+    const effectiveParkingMode =
+      commands.parkingMode !== null ? commands.parkingMode : data.parkingMode;
+    const effectiveSpeedLimit =
+      commands.setSpeedLimit !== null ? commands.setSpeedLimit : data.speedLimitKmh;
+    const effectiveBuzzerOn = commands.buzzerOff ? false : data.isBuzzerOn;
+    const effectiveTheftAlert =
+      commands.buzzerOff || commands.parkingMode === false ? false : data.theftAlert;
+
     if (USE_PG) {
       await pgPool.query(
         `UPDATE vehicles SET
@@ -527,9 +536,9 @@ const store = {
           data.speedKmh, data.maxSpeedKmh, data.avgSpeedKmh,
           data.tripDistanceM, data.odometerKm, data.oilKm, data.oilLimitKm,
           data.satellites, data.hdop, data.courseDeg, data.altitudeM,
-          data.isFix, data.isMoving, data.isOilAlert, data.isBuzzerOn, data.isBuzzerSilenced,
-          data.isOverspeed, data.speedLimitKmh, data.parkingMode,
-          data.parkLat, data.parkLng, data.parkingDistM, data.theftAlert,
+          data.isFix, data.isMoving, data.isOilAlert, effectiveBuzzerOn, data.isBuzzerSilenced,
+          data.isOverspeed, effectiveSpeedLimit, effectiveParkingMode,
+          data.parkLat, data.parkLng, data.parkingDistM, effectiveTheftAlert,
           data.timestamp, vid
         ]
       );
@@ -600,13 +609,13 @@ const store = {
       moving: data.isMoving,
       oil_alert: data.isOilAlert,
       overspeed: data.isOverspeed,
-      speed_limit_kmh: data.speedLimitKmh,
-      parking_mode: data.parkingMode,
+      speed_limit_kmh: effectiveSpeedLimit,
+      parking_mode: effectiveParkingMode,
       park_lat: data.parkLat,
       park_lng: data.parkLng,
       parking_dist_m: data.parkingDistM,
-      theft_alert: data.theftAlert,
-      buzzer_on: data.isBuzzerOn,
+      theft_alert: effectiveTheftAlert,
+      buzzer_on: effectiveBuzzerOn,
       buzzer_silenced: data.isBuzzerSilenced,
       last_telemetry_at: data.timestamp,
       cmd_buzzer_off: false,

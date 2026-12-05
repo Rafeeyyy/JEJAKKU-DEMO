@@ -23,6 +23,10 @@ class _TrackingPageState extends State<TrackingPage> {
   List<LatLng> _route = [];
   bool _isLoading = false;
   bool _hasCenteredOnce = false;
+  bool _isFindingBike = false;
+  Timer? _findBikeTimer;
+  bool? _optimisticParkingMode;
+  Timer? _parkingSyncTimer;
   String _currentAddress = 'Menunggu sinyal GPS ESP32...';
   Map<String, dynamic> _telemetry = {};
 
@@ -55,6 +59,8 @@ class _TrackingPageState extends State<TrackingPage> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _findBikeTimer?.cancel();
+    _parkingSyncTimer?.cancel();
     super.dispose();
   }
 
@@ -259,7 +265,8 @@ class _TrackingPageState extends State<TrackingPage> {
     final bool gpsFix = _telemetry['gpsFix'] == true;
     final bool oilAlert = _telemetry['oilAlert'] == true || oilKm >= oilLimitKm;
     final bool overspeed = _telemetry['overspeed'] == true;
-    final bool parkingMode = _telemetry['parkingMode'] == true;
+    final bool parkingMode =
+        _optimisticParkingMode ?? (_telemetry['parkingMode'] == true);
     final bool theftAlert = _telemetry['theftAlert'] == true;
     final double parkLat = (_telemetry['parkLat'] as num?)?.toDouble() ?? 0.0;
     final double parkLng = (_telemetry['parkLng'] as num?)?.toDouble() ?? 0.0;
@@ -451,9 +458,11 @@ class _TrackingPageState extends State<TrackingPage> {
                             ? 'ANTI-MALING AKTIF! Motor bergeser ${parkingDistM.toStringAsFixed(0)} m dari titik parkir!'
                             : (overspeed
                                 ? 'OVERSPEED! ${speedKmh.toStringAsFixed(1)} km/j melebihi batas ${speedLimitKmh.toStringAsFixed(0)} km/j!'
-                                : (buzzerOn
-                                    ? 'BUZZER AKTIF! Sudah 2.000 km — Waktunya ganti oli!'
-                                    : 'Pengingat: Sudah mencapai 2.000 km (Ganti Oli)')),
+                                : (oilAlert
+                                    ? (buzzerOn
+                                        ? 'BUZZER AKTIF! Sudah 2.000 km — Waktunya ganti oli!'
+                                        : 'Pengingat: Sudah mencapai 2.000 km (Ganti Oli)')
+                                    : 'TES BUZZER AKTIF — Tekan Matikan Buzzer untuk berhenti')),
                         style: const TextStyle(
                           color: AppColors.danger,
                           fontSize: 12,
@@ -574,20 +583,61 @@ class _TrackingPageState extends State<TrackingPage> {
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
-                          onPressed: () => _sendAction(
-                            (id) => ApiService.setParkingMode(id, !parkingMode),
-                            !parkingMode
-                                ? 'Kunci Parkir (Anti-Maling) DIAKTIFKAN!'
-                                : 'Kunci Parkir DIMATIKAN',
-                          ),
+                          onPressed: () async {
+                            final targetMode = !parkingMode;
+                            _parkingSyncTimer?.cancel();
+                            setState(() {
+                              _optimisticParkingMode = targetMode;
+                              _telemetry['parkingMode'] = targetMode;
+                              if (!targetMode) {
+                                _telemetry['theftAlert'] = false;
+                              }
+                            });
+                            final id = widget.vehicle.id;
+                            if (id == null) return;
+                            final ok =
+                                await ApiService.setParkingMode(id, targetMode);
+                            if (!mounted) return;
+                            if (!ok) {
+                              setState(() {
+                                _optimisticParkingMode = null;
+                                _telemetry['parkingMode'] = !targetMode;
+                              });
+                            } else {
+                              _parkingSyncTimer =
+                                  Timer(const Duration(seconds: 5), () {
+                                if (mounted) {
+                                  setState(() => _optimisticParkingMode = null);
+                                }
+                              });
+                            }
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ok
+                                      ? (targetMode
+                                          ? 'Kunci Parkir (Anti-Maling) DIAKTIFKAN!'
+                                          : 'Kunci Parkir DIMATIKAN')
+                                      : 'Gagal mengirim perintah ke server',
+                                ),
+                                duration: const Duration(seconds: 2),
+                              ),
+                            );
+                          },
                         ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFE8F4F6),
-                            foregroundColor: AppColors.primary,
+                            backgroundColor: _isFindingBike
+                                ? AppColors.warning
+                                : const Color(0xFFE8F4F6),
+                            foregroundColor: _isFindingBike
+                                ? Colors.white
+                                : AppColors.primary,
+                            disabledBackgroundColor: AppColors.warning,
+                            disabledForegroundColor: Colors.white,
                             elevation: 0,
                             padding: const EdgeInsets.symmetric(
                               vertical: 8,
@@ -598,18 +648,49 @@ class _TrackingPageState extends State<TrackingPage> {
                             ),
                           ),
                           icon: const Icon(Icons.campaign_rounded, size: 15),
-                          label: const Text(
-                            'Cari Motor',
-                            style: TextStyle(
+                          label: Text(
+                            _isFindingBike ? 'Bunyi...' : 'Cari Motor',
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
-                          onPressed: () => _sendAction(
-                            ApiService.findBike,
-                            'Perintah CARI MOTOR (3x bunyi) dikirim ke ESP32',
-                          ),
+                          onPressed: _isFindingBike
+                              ? null
+                              : () async {
+                                  final id = widget.vehicle.id;
+                                  if (id == null) return;
+                                  _findBikeTimer?.cancel();
+                                  setState(() => _isFindingBike = true);
+                                  final ok = await ApiService.findBike(id);
+                                  if (!mounted) return;
+                                  if (ok) {
+                                    // Warna tetap aktif sesuai durasi ESP32 menerima + 3x bunyi buzzer (~2,4 detik)
+                                    _findBikeTimer = Timer(
+                                      const Duration(milliseconds: 2400),
+                                      () {
+                                        if (mounted) {
+                                          setState(
+                                            () => _isFindingBike = false,
+                                          );
+                                        }
+                                      },
+                                    );
+                                  } else {
+                                    setState(() => _isFindingBike = false);
+                                  }
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok
+                                            ? 'Cari Motor: buzzer berbunyi 3x!'
+                                            : 'Gagal mengirim perintah ke server',
+                                      ),
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                },
                         ),
                       ),
                       const SizedBox(width: 6),
